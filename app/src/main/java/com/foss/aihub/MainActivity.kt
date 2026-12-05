@@ -31,6 +31,7 @@ import com.foss.aihub.models.AiService
 import com.foss.aihub.models.loadServices
 import com.foss.aihub.ui.components.AiHubTheme
 import com.foss.aihub.ui.screens.AiHubApp
+import com.foss.aihub.ui.screens.DataLoadError
 import com.foss.aihub.ui.screens.OnboardingScreen
 import com.foss.aihub.ui.webview.WebViewSecurity
 import com.foss.aihub.utils.AI_SERVICES_FILE
@@ -49,6 +50,8 @@ class MainActivity : ComponentActivity() {
     private var onboardingComplete by mutableStateOf(false)
     private var aiServices by mutableStateOf<List<AiService>?>(null)
     private var domains: HashSet<String>? = null
+    private var loadFailed by mutableStateOf(false)
+    private var loadAttempt by mutableStateOf(0)
     var pendingSharedText by mutableStateOf<String?>(null)
 
     private fun handleIntentText(intent: Intent?) {
@@ -150,7 +153,7 @@ class MainActivity : ComponentActivity() {
         onboardingComplete = settingsManager.isOnboardingCompleted()
 
         splashScreen.setKeepOnScreenCondition {
-            onboardingComplete && !isDataReady && aiServices == null
+            onboardingComplete && !isDataReady && aiServices == null && !loadFailed
         }
 
         initializeFileChooserLauncher()
@@ -166,17 +169,21 @@ class MainActivity : ComponentActivity() {
                             onboardingComplete = true
                         })
                 } else {
-                    LaunchedEffect(Unit) {
+                    LaunchedEffect(loadAttempt) {
                         if (aiServices == null || domains == null) {
+                            loadFailed = false
                             try {
                                 val (services, domainSet) = loadAllData()
                                 aiServices = services
                                 domains = domainSet
                                 WebViewSecurity.init(this@MainActivity, domainSet)
                                 isDataReady = true
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
                             } catch (_: Exception) {
-                                onboardingComplete = false
-                                settingsManager.setOnboardingCompleted(false)
+                                // BUG FIX: a load error used to wipe the onboarding flag and throw the
+                                // user back to onboarding. Now we show a retry screen instead.
+                                loadFailed = true
                             }
                         }
                     }
@@ -189,6 +196,8 @@ class MainActivity : ComponentActivity() {
                             initialSharedText = pendingSharedText,
                             onClearSharedText = { pendingSharedText = null }
                         )
+                    } else if (loadFailed) {
+                        DataLoadError(onRetry = { loadAttempt += 1 })
                     } else {
                         Box(modifier = Modifier.fillMaxSize())
                     }
@@ -228,14 +237,25 @@ class MainActivity : ComponentActivity() {
             services = loadServices(this)
         }
 
-        // Ensure all available AI services (200+) are enabled
+        if (services.isEmpty()) throw IllegalStateException("No AI services available")
+
+        // BUG FIX: the old code re-enabled EVERY service on each launch whenever the user had
+        // disabled one. We now remember which services we have already seen: only brand-new
+        // ones are auto-enabled, anything the user switched off stays off.
         val allServiceNames = services.map { it.name }
-        val currentEnabled = settingsManager.loadEnabledServices()
-        if (currentEnabled.size < allServiceNames.size) {
+        var known = settingsManager.loadKnownServices()
+        if (known.isEmpty() && settingsManager.loadEnabledServices().isNotEmpty()) {
+            // upgrade from an older build: respect the user's current selection
+            known = allServiceNames.toSet()
+            settingsManager.saveKnownServices(known)
+        }
+        val newNames = allServiceNames.filter { it !in known }
+        if (newNames.isNotEmpty()) {
             settingsManager.updateSettings { current ->
-                current.enabledServices = (current.enabledServices + allServiceNames).toSet()
-                current.serviceOrder = (current.serviceOrder + allServiceNames).distinct()
+                current.enabledServices = current.enabledServices + newNames
+                current.serviceOrder = (current.serviceOrder + newNames).distinct()
             }
+            settingsManager.saveKnownServices(known + newNames)
         }
 
         return services to domainsSet
@@ -249,11 +269,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    fun launchFileChooser(filePathCallback: ValueCallback<Array<Uri>>) {
+    fun launchFileChooser(
+        filePathCallback: ValueCallback<Array<Uri>>,
+        params: android.webkit.WebChromeClient.FileChooserParams? = null
+    ) {
+        // A previous chooser may still be pending - always resolve it, otherwise that <input> stays stuck
+        this.filePathCallback?.onReceiveValue(null)
         this.filePathCallback = filePathCallback
         val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
+            // ".pdf"-style extensions are not MIME types, so only real MIME types are passed on
+            val accept = params?.acceptTypes.orEmpty()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith(".") }
+            when {
+                accept.size == 1 -> type = accept[0]
+                accept.size > 1 -> {
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, accept.toTypedArray())
+                }
+                else -> type = "*/*"
+            }
+            // BUG FIX: multi-file <input multiple> was ignored before
+            if (params?.mode == android.webkit.WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            }
         }
         try {
             fileChooserLauncher.launch(intent)
@@ -273,16 +313,8 @@ class MainActivity : ComponentActivity() {
 
     private fun handleFileChooserResult(result: ActivityResult) {
         val callback = this.filePathCallback ?: return
-        var uris: Array<Uri>? = null
-        if (result.resultCode == RESULT_OK) {
-            val data = result.data
-            if (data != null) {
-                val dataString = data.dataString
-                if (dataString != null) {
-                    uris = arrayOf(dataString.toUri())
-                }
-            }
-        }
+        // parseResult understands both data and clipData (single + multiple) and returns null on cancel
+        val uris = android.webkit.WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
         callback.onReceiveValue(uris)
         this.filePathCallback = null
     }

@@ -41,7 +41,7 @@ open class CustomWebChromeClient(
         filePathCallback: ValueCallback<Array<Uri>>,
         fileChooserParams: FileChooserParams?
     ): Boolean {
-        context.launchFileChooser(filePathCallback)
+        context.launchFileChooser(filePathCallback, fileChooserParams)
         return true
     }
 

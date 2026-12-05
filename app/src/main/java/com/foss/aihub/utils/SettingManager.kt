@@ -41,6 +41,7 @@ class SettingsManager(context: Context) {
         private const val KEY_AI_SERVICES_ETAG = "aiServicesETag"
 
         private const val KEY_ENABLED_SERVICES = "enabledServices"
+        private const val KEY_KNOWN_SERVICES = "knownServices"
         private const val KEY_SERVICE_ORDER = "serviceOrder"
         private const val KEY_FAVORITE_SERVICES = "favoriteServices"
         private const val KEY_LAST_OPENED_SERVICE = "lastOpenedService"
@@ -165,8 +166,13 @@ class SettingsManager(context: Context) {
             ?.toBooleanStrictOrNull(),
         audioAllowedHosts = sharedPref.safeGetStringSet(KEY_AUDIO_ALLOWED_HOSTS, emptySet())
             ?: emptySet(),
-        videoAllowedHosts = sharedPref.safeGetStringSet(KEY_VIDEO_ALLOWED_HOSTS, emptySet())
-            ?: emptySet(),
+        // Fresh install: video is blocked everywhere except Instagram (reels/stories).
+        // Once the user toggles anything the key exists and their choice wins.
+        videoAllowedHosts = if (sharedPref.contains(KEY_VIDEO_ALLOWED_HOSTS)) {
+            sharedPref.safeGetStringSet(KEY_VIDEO_ALLOWED_HOSTS, emptySet()) ?: emptySet()
+        } else {
+            setOf("instagram.com")
+        },
         videoAllowOnWifi = sharedPref.getBoolean(KEY_VIDEO_ALLOW_ON_WIFI, false)
     )
 
@@ -232,6 +238,15 @@ class SettingsManager(context: Context) {
 
     fun saveAiServicesEtag(etag: String) {
         sharedPref.edit { putString(KEY_AI_SERVICES_ETAG, etag) }
+    }
+
+    /** Names of every service we have already shown to the user (used to auto-enable only NEW ones). */
+    fun loadKnownServices(): Set<String> {
+        return sharedPref.safeGetStringSet(KEY_KNOWN_SERVICES, emptySet()) ?: emptySet()
+    }
+
+    fun saveKnownServices(names: Set<String>) {
+        sharedPref.edit { putStringSet(KEY_KNOWN_SERVICES, names) }
     }
 
     fun loadEnabledServices(): Set<String> {

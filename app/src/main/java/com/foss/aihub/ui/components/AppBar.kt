@@ -152,7 +152,11 @@ fun AiHubAppBar(
     onAboutClick: () -> Unit,
     isLoading: Boolean = false,
     loadingProgress: Int = 0,
-    loadingColor: Color = colorScheme.primary
+    loadingColor: Color = colorScheme.primary,
+    // dockMode = true: Home / Freeze / Vault / Tabs / Broadcast / Split live in the bottom PillDock
+    dockMode: Boolean = false,
+    externalServicesDialog: Boolean = false,
+    onExternalServicesDialogDismiss: () -> Unit = {}
 ) {
     var showServicesDialog by remember { mutableStateOf(false) }
     var showClearDataDialog by remember { mutableStateOf(false) }
@@ -246,6 +250,7 @@ fun AiHubAppBar(
                 }
             },
             actions = {
+                if (!dockMode) {
                 // 1. Home Dashboard button
                 TooltipIconButton(
                     tooltipText = if (isHomeActive) "Close Home Dashboard" else "Bento Home Dashboard",
@@ -295,6 +300,8 @@ fun AiHubAppBar(
                     )
                 }
 
+                }
+
                 // 4. Video button
                 TooltipIconButton(
                     tooltipText = if (isVideoAllowed) "Block Video" else "Unblock Video",
@@ -327,7 +334,7 @@ fun AiHubAppBar(
                     )
                 }
 
-                if (!isCompactScreen) {
+                if (!isCompactScreen && !dockMode) {
                     // 4. Broadcast Bar button
                     TooltipIconButton(
                         tooltipText = "Broadcast Prompt",
@@ -361,6 +368,7 @@ fun AiHubAppBar(
                     }
                 }
 
+                if (!dockMode) {
                 // Active Services Badged Box
                 BadgedBox(
                     badge = {
@@ -391,6 +399,8 @@ fun AiHubAppBar(
                             modifier = Modifier.size(22.dp)
                         )
                     }
+                }
+
                 }
 
                 // Overflow Menu
@@ -582,7 +592,7 @@ fun AiHubAppBar(
         )
     }
 
-    if (showServicesDialog) {
+    if (showServicesDialog || externalServicesDialog) {
         ActiveServicesDialog(
             activeServices = loadedServiceNames.mapNotNull { name -> allServices.find { it.name == name } },
             selectedServiceId = selectedService.name,
@@ -590,12 +600,16 @@ fun AiHubAppBar(
             onServiceSelected = { service ->
                 onServiceSelected(service)
                 showServicesDialog = false
+                onExternalServicesDialogDismiss()
             },
             onKillService = onKillService,
             onToggleFreeze = onToggleFreeze,
             onFreezeAllBackground = onFreezeAllBackground,
             onFreezeAndExit = onFreezeAndExit,
-            onDismiss = { showServicesDialog = false },
+            onDismiss = {
+                showServicesDialog = false
+                onExternalServicesDialogDismiss()
+            },
         )
     }
 

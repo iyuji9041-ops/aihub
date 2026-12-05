@@ -35,6 +35,20 @@ import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.VerticalSplit
+import androidx.compose.material.icons.rounded.Campaign
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
+import com.foss.aihub.ui.components.DockTab
+import com.foss.aihub.ui.components.PillDock
+import com.foss.aihub.ui.screens.dialogs.ToolAction
+import com.foss.aihub.ui.screens.dialogs.ToolsSheet
+import com.foss.aihub.utils.injectPromptWhenReady
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -127,7 +141,8 @@ import java.time.temporal.ChronoUnit
 fun FrostedFreezeBanner(
     serviceName: String,
     onWake: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hardMode: Boolean = false
 ) {
     Box(
         modifier = modifier
@@ -168,7 +183,7 @@ fun FrostedFreezeBanner(
                 }
 
                 Text(
-                    text = "❄️ $serviceName is Deep-Frozen (0% CPU • Network paused)",
+                    text = if (hardMode) "❄️ $serviceName is Frozen (page unloaded)" else "❄️ $serviceName is Frozen (network paused)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -176,7 +191,8 @@ fun FrostedFreezeBanner(
                 )
 
                 Text(
-                    text = "JavaScript execution, background media, and network loads are paused to save battery & mobile data.",
+                    text = if (hardMode) "The page is unloaded to free RAM and stop all data use. It reloads when you wake it, so unsent text is lost."
+                           else "JavaScript timers, media and network loads are paused. Wake it to continue instantly.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -260,6 +276,15 @@ fun AiHubApp(
     // Feature 3: Quick Prompt Vault
     var showPromptVault by remember { mutableStateOf(false) }
     val promptVaultSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    // Pill dock + tools sheet
+    var showToolsSheet by remember { mutableStateOf(false) }
+    var showActiveTabsDialog by remember { mutableStateOf(false) }
+    var dockCollapsed by remember { mutableStateOf(false) }
+
+    // Home composer state (hoisted so the Prompt Vault can fill it)
+    var homeDraft by remember { mutableStateOf("") }
+    var homeTarget by remember { mutableStateOf(selectedService) }
 
     // Feature 4: Broadcast Bar
     var showBroadcastBar by remember { mutableStateOf(false) }
@@ -377,10 +402,11 @@ fun AiHubApp(
         Toast.makeText(context, "❄️ $serviceName Frozen (0% CPU • $modeDesc)", Toast.LENGTH_SHORT).show()
     }
 
-    fun freezeAllBackgroundServices() {
+    // includeSelected = true is used from Home, where NO tab is visible and all of them are "background"
+    fun freezeAllBackgroundServices(includeSelected: Boolean = false) {
         var count = 0
         webViews.forEach { (name, wv) ->
-            if (name != selectedService.name && (!isSplitScreenMode || name != secondaryService.name)) {
+            if (includeSelected || (name != selectedService.name && (!isSplitScreenMode || name != secondaryService.name))) {
                 pauseJobs.remove(name)?.cancel()
                 freezeWebView(name, wv)
                 frozenServices.add(name)
@@ -491,6 +517,11 @@ fun AiHubApp(
                 serviceStates.remove(serviceId)
                 loadedServices.remove(serviceId)
                 serviceAccessOrder.remove(serviceId)
+                // BUG FIX: a destroyed tab must not stay in the frozen bookkeeping,
+                // otherwise Home shows wrong Active/Frozen counts and a stale pause job may fire.
+                frozenServices.remove(serviceId)
+                pauseJobs.remove(serviceId)?.cancel()
+                savedFrozenUrls.remove(serviceId)
             }
         }
     }
@@ -555,6 +586,49 @@ fun AiHubApp(
         }
         loadedServices.add(service.name)
         return webView
+    }
+
+    /**
+     * Sends a prompt to [service]: wakes it, creates its WebView if needed, opens its tab and
+     * injects the text once the page is REALLY ready (BUG FIX: the old code injected into a
+     * half-loaded page, failed silently and still showed "Prompt sent").
+     * If the chat box cannot be found, the prompt is copied to the clipboard as a fallback.
+     */
+    fun sendPrompt(service: AiService, text: String, autoSubmit: Boolean) {
+        resumeService(service.name)
+        val wv = getOrCreateWebView(service)
+        if (selectedService.name != service.name) selectedService = service
+        showHomeDashboard = false
+        scope.launch {
+            val ok = injectPromptWhenReady(wv, text, autoSubmit)
+            val msg = if (ok) {
+                if (autoSubmit) "Prompt sent to ${service.name}" else "Prompt pasted into ${service.name}"
+            } else {
+                val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("prompt", text))
+                "Couldn't find the chat box in ${service.name} - prompt copied instead"
+            }
+            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Injects into an already-open tab without switching to it (used for the split-screen pane). */
+    fun injectInto(service: AiService, text: String, autoSubmit: Boolean) {
+        val wv = webViews[service.name] ?: return
+        resumeService(service.name)
+        scope.launch { injectPromptWhenReady(wv, text, autoSubmit, timeoutMs = 12_000L) }
+    }
+
+    /** Light = pause network/JS (instant wake). Deep = unload the page (saves most RAM & data). */
+    fun toggleFreezeMode() {
+        val newMode = if (settings.freezeMode == "light") "hard" else "light"
+        settingsManager.updateSettings { it.freezeMode = newMode }
+        Toast.makeText(
+            context,
+            if (newMode == "light") "Freeze mode: Light (pauses network, wakes instantly)"
+            else "Freeze mode: Deep (unloads the page, saves the most RAM & data)",
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -624,21 +698,26 @@ fun AiHubApp(
         }
     }
 
+    // When Home is on screen no tab is visible, so every tab gets the same 20s grace period
+    // before freezing (before, the last-used tab kept running hidden behind Home = data drain).
+    LaunchedEffect(showHomeDashboard) {
+        if (showHomeDashboard) {
+            webViews.keys.toList().forEach { schedulePauseService(it) }
+        } else {
+            resumeService(selectedService.name)
+            if (isSplitScreenMode) resumeService(secondaryService.name)
+        }
+    }
+
+    // Home composer target follows the tab the user last opened
+    LaunchedEffect(selectedService.name) { homeTarget = selectedService }
+
     // Feature 6: System-Wide "Ask AI Hub"
-    LaunchedEffect(initialSharedText, selectedService.name) {
+    LaunchedEffect(initialSharedText) {
         if (!initialSharedText.isNullOrBlank()) {
-            val wv = getOrCreateWebView(selectedService)
-            delay(500L)
-            wv.evaluateJavascript(
-                buildPromptInjectionJs(initialSharedText, autoSubmit = false),
-                null
-            )
-            Toast.makeText(
-                context,
-                "Shared text pasted into ${selectedService.name}",
-                Toast.LENGTH_SHORT
-            ).show()
+            val text = initialSharedText
             onClearSharedText()
+            sendPrompt(selectedService, text, autoSubmit = false)
         }
     }
 
@@ -1061,8 +1140,47 @@ fun AiHubApp(
                     onAboutClick = { showAbout = true },
                     isLoading = currentState.isLoading && !hasCurrentError,
                     loadingProgress = currentState.progress,
-                    loadingColor = selectedService.accentColor
+                    loadingColor = selectedService.accentColor,
+                    dockMode = true,
+                    externalServicesDialog = showActiveTabsDialog,
+                    onExternalServicesDialogDismiss = { showActiveTabsDialog = false }
                 )
+            },
+            bottomBar = {
+                // Hidden in immersive mode and while the keyboard is open (keeps the chat input visible)
+                val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                if (!isImmersiveMode && !imeVisible) {
+                    PillDock(
+                        selected = if (showHomeDashboard) DockTab.HOME else DockTab.TABS,
+                        tabCount = webViews.size,
+                        isFrozen = if (showHomeDashboard) {
+                            webViews.isNotEmpty() && webViews.keys.all { it in frozenServices }
+                        } else {
+                            selectedService.name in frozenServices
+                        },
+                        collapsed = dockCollapsed,
+                        onCollapsedChange = { dockCollapsed = it },
+                        onHome = {
+                            if (!showHomeDashboard || webViews.containsKey(selectedService.name)) {
+                                showHomeDashboard = !showHomeDashboard
+                            }
+                        },
+                        onTabs = { showActiveTabsDialog = true },
+                        onFreeze = {
+                            when {
+                                showHomeDashboard -> freezeAllBackgroundServices(includeSelected = true)
+                                selectedService.name in frozenServices -> wakeService(selectedService.name)
+                                else -> {
+                                    freezeServiceNow(selectedService.name)
+                                    freezeAllBackgroundServices()
+                                }
+                            }
+                        },
+                        onFreezeLongPress = { toggleFreezeMode() },
+                        onVault = { showPromptVault = true },
+                        onMore = { showToolsSheet = true }
+                    )
+                }
             },
             snackbarHost = {
                 SnackbarHost(
@@ -1087,7 +1205,13 @@ fun AiHubApp(
                         favoriteServices = settings.favoriteServices,
                         loadedServiceNames = webViews.keys,
                         frozenServices = frozenServices,
+                        targetService = homeTarget,
+                        draft = homeDraft,
+                        onDraftChange = { homeDraft = it },
+                        onTargetChange = { homeTarget = it },
                         onServiceSelected = { service ->
+                            // wake it first: a frozen tab would otherwise open behind the freeze banner
+                            resumeService(service.name)
                             selectedService = service
                             showHomeDashboard = false
                         },
@@ -1100,16 +1224,12 @@ fun AiHubApp(
                                 }
                             }
                         },
-                        onFreezeAllBackground = { freezeAllBackgroundServices() },
+                        onFreezeAllBackground = { freezeAllBackgroundServices(includeSelected = true) },
                         onRequestNewAi = { showRequestNewAiScreen = true },
-                        onPromptSubmit = { promptText ->
-                            val wv = getOrCreateWebView(selectedService)
-                            wv.evaluateJavascript(
-                                buildPromptInjectionJs(promptText, autoSubmit = true),
-                                null
-                            )
-                            showHomeDashboard = false
-                            Toast.makeText(context, "Prompt sent to ${selectedService.name}!", Toast.LENGTH_SHORT).show()
+                        onOpenVault = { showPromptVault = true },
+                        onPromptSubmit = { text, target ->
+                            homeDraft = ""
+                            sendPrompt(target, text, autoSubmit = true)
                         },
                         modifier = Modifier.fillMaxSize()
                     )
@@ -1147,6 +1267,7 @@ fun AiHubApp(
 
                         if (selectedService.name in frozenServices) {
                             FrostedFreezeBanner(
+                                hardMode = settings.freezeMode != "light",
                                 serviceName = selectedService.name,
                                 onWake = { wakeService(selectedService.name) },
                                 modifier = Modifier.fillMaxSize()
@@ -1211,6 +1332,7 @@ fun AiHubApp(
 
                             if (selectedService.name in frozenServices) {
                                 FrostedFreezeBanner(
+                                    hardMode = settings.freezeMode != "light",
                                     serviceName = selectedService.name,
                                     onWake = { wakeService(selectedService.name) },
                                     modifier = Modifier.fillMaxSize()
@@ -1261,6 +1383,7 @@ fun AiHubApp(
 
                             if (secondaryService.name in frozenServices) {
                                 FrostedFreezeBanner(
+                                    hardMode = settings.freezeMode != "light",
                                     serviceName = secondaryService.name,
                                     onWake = { wakeService(secondaryService.name) },
                                     modifier = Modifier.fillMaxSize()
@@ -1275,16 +1398,21 @@ fun AiHubApp(
                     BroadcastBar(
                         targetServiceNames = webViews.keys.toList().ifEmpty { listOf(selectedService.name) },
                         onBroadcast = { promptText ->
-                            val count = webViews.size.coerceAtLeast(1)
-                            webViews.values.forEach { wv ->
-                                wv.evaluateJavascript(
-                                    buildPromptInjectionJs(promptText, autoSubmit = true),
-                                    null
-                                )
+                            // BUG FIX: skip frozen / not-loaded tabs. Their page is paused or about:blank,
+                            // so the injection used to fail silently while the toast claimed success.
+                            val targets = webViews.filter { (name, wv) ->
+                                name !in frozenServices && !wv.url.isNullOrBlank() && wv.url != "about:blank"
                             }
+                            targets.forEach { (_, wv) ->
+                                scope.launch {
+                                    injectPromptWhenReady(wv, promptText, autoSubmit = true, timeoutMs = 10_000L)
+                                }
+                            }
+                            val skipped = webViews.size - targets.size
                             Toast.makeText(
                                 context,
-                                "Broadcasted prompt to $count AI tab(s)!",
+                                "Broadcast to ${targets.size} tab(s)" +
+                                        if (skipped > 0) " ($skipped frozen/idle skipped)" else "",
                                 Toast.LENGTH_SHORT
                             ).show()
                             showBroadcastBar = false
@@ -1626,24 +1754,75 @@ fun AiHubApp(
             settingsManager = settingsManager,
             onDismiss = { showPromptVault = false },
             onInjectPrompt = { promptText, autoSubmit ->
-                val targets = mutableListOf<WebView>()
-                webViews[selectedService.name]?.let { targets.add(it) }
-                if (isSplitScreenMode) {
-                    webViews[secondaryService.name]?.let { targets.add(it) }
+                if (showHomeDashboard) {
+                    // BUG FIX: from Home there is no visible tab. Send -> go to the target tab.
+                    // Paste only -> drop the text into the Home composer so the user picks where it goes.
+                    if (autoSubmit) {
+                        sendPrompt(homeTarget, promptText, autoSubmit = true)
+                    } else {
+                        homeDraft = promptText
+                    }
+                } else {
+                    sendPrompt(selectedService, promptText, autoSubmit)
+                    if (isSplitScreenMode) injectInto(secondaryService, promptText, autoSubmit)
                 }
-                targets.forEach { wv ->
-                    wv.evaluateJavascript(
-                        buildPromptInjectionJs(promptText, autoSubmit = autoSubmit),
-                        null
-                    )
-                }
-                val actionName = if (autoSubmit) "injected & sent" else "injected"
-                Toast.makeText(
-                    context,
-                    "Prompt $actionName into ${selectedService.name}" + if (isSplitScreenMode) " & ${secondaryService.name}" else "",
-                    Toast.LENGTH_SHORT
-                ).show()
             }
+        )
+    }
+
+    if (showToolsSheet) {
+        ToolsSheet(
+            onDismiss = { showToolsSheet = false },
+            actions = listOf(
+                ToolAction(Icons.Rounded.Campaign, "Broadcast", showBroadcastBar) {
+                    showToolsSheet = false
+                    showBroadcastBar = !showBroadcastBar
+                },
+                ToolAction(Icons.Rounded.VerticalSplit, "Split screen", isSplitScreenMode) {
+                    showToolsSheet = false
+                    isSplitScreenMode = !isSplitScreenMode
+                    if (isSplitScreenMode && secondaryService.name == selectedService.name) {
+                        secondaryService = aiServices.firstOrNull { it.name != selectedService.name }
+                            ?: aiServices.first()
+                    }
+                    if (isSplitScreenMode) showHomeDashboard = false
+                },
+                ToolAction(Icons.Rounded.Computer, "Desktop site", settings.desktopView) {
+                    showToolsSheet = false
+                    settingsManager.updateSettings { it.desktopView = !it.desktopView }
+                    applySettingsToAllWebViews(true)
+                },
+                ToolAction(
+                    if (isImmersiveMode) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                    "Fullscreen",
+                    isImmersiveMode
+                ) {
+                    showToolsSheet = false
+                    toggleImmersiveMode()
+                },
+                ToolAction(Icons.Rounded.Refresh, "Reload tab") {
+                    showToolsSheet = false
+                    webViews[selectedService.name]?.let { wv ->
+                        wv.reload()
+                        updateServiceState(selectedService.name) {
+                            it.copy(webViewState = WebViewState.LOADING, isLoading = true, error = null, progress = 0)
+                        }
+                    }
+                },
+                ToolAction(
+                    Icons.Rounded.AcUnit,
+                    if (settings.freezeMode == "light") "Freeze: Light" else "Freeze: Deep",
+                    settings.freezeMode != "light"
+                ) { toggleFreezeMode() },
+                ToolAction(Icons.Rounded.Settings, "Settings") {
+                    showToolsSheet = false
+                    showSettingsScreen = true
+                },
+                ToolAction(Icons.Rounded.Info, "About") {
+                    showToolsSheet = false
+                    showAbout = true
+                }
+            )
         )
     }
 
