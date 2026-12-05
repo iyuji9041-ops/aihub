@@ -858,6 +858,58 @@ fun AiHubApp(
         enforceWebViewLimit()
     }
 
+    val clearCurrentSiteData: () -> Unit = {
+        val serviceId = selectedService.name
+        val webView = webViews[serviceId]
+        if (webView != null) {
+            val currentUrl = webView.url ?: selectedService.url
+            val domain = try {
+                currentUrl.toUri().host ?: ""
+            } catch (_: Exception) {
+                ""
+            }
+            val cookieManager = CookieManager.getInstance()
+            val cookies = cookieManager.getCookie(currentUrl)
+            if (cookies != null) {
+                val cookieNames = cookies.split(";").mapNotNull { cookie ->
+                    cookie.trim().split("=").firstOrNull()?.trim()
+                }
+                for (name in cookieNames) {
+                    cookieManager.setCookie(
+                        currentUrl,
+                        "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"
+                    )
+                    cookieManager.setCookie(
+                        currentUrl,
+                        "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; Domain=$domain"
+                    )
+                }
+                cookieManager.flush()
+            }
+            webView.evaluateJavascript(
+                "try { localStorage.clear(); sessionStorage.clear(); } catch(e) {}",
+                null
+            )
+            webView.clearCache(true)
+            webView.clearFormData()
+            webView.clearHistory()
+            updateServiceState(serviceId) { state ->
+                state.copy(
+                    webViewState = WebViewState.LOADING,
+                    isLoading = true,
+                    error = null,
+                    progress = 0
+                )
+            }
+            webView.loadUrl(selectedService.url)
+            Toast.makeText(
+                context,
+                context.getString(R.string.msg_site_data_cleared, selectedService.name),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
     ModalNavigationDrawer(
         drawerState = drawerState, gesturesEnabled = drawerState.isOpen,
         drawerContent = {
@@ -1021,57 +1073,6 @@ fun AiHubApp(
             dockSearchOpen = false
             if (!showHomeDashboard || webViews.containsKey(selectedService.name)) {
                 showHomeDashboard = !showHomeDashboard
-            }
-        }
-        val clearCurrentSiteData: () -> Unit = {
-            val serviceId = selectedService.name
-            val webView = webViews[serviceId]
-            if (webView != null) {
-                val currentUrl = webView.url ?: selectedService.url
-                val domain = try {
-                    currentUrl.toUri().host ?: ""
-                } catch (_: Exception) {
-                    ""
-                }
-                val cookieManager = CookieManager.getInstance()
-                val cookies = cookieManager.getCookie(currentUrl)
-                if (cookies != null) {
-                    val cookieNames = cookies.split(";").mapNotNull { cookie ->
-                        cookie.trim().split("=").firstOrNull()?.trim()
-                    }
-                    for (name in cookieNames) {
-                        cookieManager.setCookie(
-                            currentUrl,
-                            "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"
-                        )
-                        cookieManager.setCookie(
-                            currentUrl,
-                            "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; Domain=$domain"
-                        )
-                    }
-                    cookieManager.flush()
-                }
-                webView.evaluateJavascript(
-                    "try { localStorage.clear(); sessionStorage.clear(); } catch(e) {}",
-                    null
-                )
-                webView.clearCache(true)
-                webView.clearFormData()
-                webView.clearHistory()
-                updateServiceState(serviceId) { state ->
-                    state.copy(
-                        webViewState = WebViewState.LOADING,
-                        isLoading = true,
-                        error = null,
-                        progress = 0
-                    )
-                }
-                webView.loadUrl(selectedService.url)
-                Toast.makeText(
-                    context,
-                    context.getString(R.string.msg_site_data_cleared, selectedService.name),
-                    Toast.LENGTH_SHORT
-                ).show()
             }
         }
 
