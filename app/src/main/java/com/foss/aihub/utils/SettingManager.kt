@@ -95,6 +95,8 @@ class SettingsManager(context: Context) {
         private const val KEY_AUDIO_ALLOWED_HOSTS = "audioAllowedHosts"
         private const val KEY_VIDEO_ALLOWED_HOSTS = "videoAllowedHosts"
         private const val KEY_VIDEO_ALLOW_ON_WIFI = "videoAllowOnWifi"
+        private const val KEY_DOCK_ORIENTATION = "dockOrientation"
+        private const val KEY_HOME_LAYOUT_MODE = "homeLayoutMode"
     }
 
     private fun migrateToNewVersion() {
@@ -173,7 +175,9 @@ class SettingsManager(context: Context) {
         } else {
             setOf("instagram.com")
         },
-        videoAllowOnWifi = sharedPref.getBoolean(KEY_VIDEO_ALLOW_ON_WIFI, false)
+        videoAllowOnWifi = sharedPref.getBoolean(KEY_VIDEO_ALLOW_ON_WIFI, false),
+        dockOrientation = sharedPref.getString(KEY_DOCK_ORIENTATION, "vertical") ?: "vertical",
+        homeLayoutMode = sharedPref.getString(KEY_HOME_LAYOUT_MODE, "cards") ?: "cards"
     )
 
     private fun saveSettings(settings: AppSettings) {
@@ -214,6 +218,8 @@ class SettingsManager(context: Context) {
             putStringSet(KEY_AUDIO_ALLOWED_HOSTS, settings.audioAllowedHosts)
             putStringSet(KEY_VIDEO_ALLOWED_HOSTS, settings.videoAllowedHosts)
             putBoolean(KEY_VIDEO_ALLOW_ON_WIFI, settings.videoAllowOnWifi)
+            putString(KEY_DOCK_ORIENTATION, settings.dockOrientation)
+            putString(KEY_HOME_LAYOUT_MODE, settings.homeLayoutMode)
         }
     }
 

@@ -312,17 +312,17 @@ private fun ActiveServiceDialogItem(
                 indication = ripple(bounded = true),
                 onClick = onSelect
             ),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isSelected) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+                MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.9f)
             } else {
-                MaterialTheme.colorScheme.surface
+                MaterialTheme.colorScheme.surfaceContainerLow
             }
         ),
         border = BorderStroke(
-            0.8.dp,
-            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+            0.9.dp,
+            if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
             else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
         )
     ) {
@@ -366,11 +366,11 @@ private fun ActiveServiceDialogItem(
                     modifier = Modifier.padding(top = 2.dp)
                 ) {
                     Text(
-                        text = if (isFrozen) "❄️ FROZEN • 0% CPU" else "🟢 ACTIVE",
+                        text = if (isFrozen) "❄ FROZEN • 0% CPU" else "⚡ ACTIVE",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = if (isFrozen) Color(0xFF9DD2FF) else Color(0xFF75F98A),
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
             }

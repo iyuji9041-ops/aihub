@@ -483,18 +483,23 @@ fun DrawerContent(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Surface(
-                        shape = CircleShape,
-                        color = colorScheme.primaryContainer.copy(alpha = 0.6f),
-                        modifier = Modifier.size(28.dp)
+                        shape = RoundedCornerShape(14.dp),
+                        color = colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .widthIn(min = 42.dp)
+                            .height(28.dp)
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 10.dp)
+                        ) {
                             Text(
                                 text = "${orderedEnabledServices.size}",
                                 style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.SemiBold, fontSize = 13.sp
+                                    fontWeight = FontWeight.Bold, fontSize = 12.sp
                                 ),
                                 color = colorScheme.onPrimaryContainer
                             )
@@ -505,7 +510,8 @@ fun DrawerContent(
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontWeight = FontWeight.Medium
                         ),
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1
                     )
                 }
 
@@ -675,79 +681,69 @@ private fun ServiceCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() },
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(28.dp),
         colors = CardDefaults.cardColors(
             containerColor = colorScheme.surfaceContainerLow
         ),
         elevation = CardDefaults.cardElevation(
-            defaultElevation = if (isSelected) 4.dp else 1.dp, pressedElevation = 4.dp
+            defaultElevation = if (isSelected) 3.dp else 1.dp, pressedElevation = 3.dp
         ),
         border = BorderStroke(
-            width = 1.5.dp,
-            color = if (isSelected) accentColor else colorScheme.outlineVariant.copy(alpha = 0.2f)
+            width = if (isSelected) 1.2.dp else 0.8.dp,
+            color = if (isSelected) colorScheme.primary.copy(alpha = 0.7f) else colorScheme.outlineVariant.copy(alpha = 0.25f)
         )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .width(6.dp)
-                    .height(40.dp)
+                    .width(4.dp)
+                    .height(28.dp)
                     .clip(RoundedCornerShape(4.dp))
                     .background(
                         brush = Brush.verticalGradient(
-                            colors = listOf(accentColor, accentColor.copy(alpha = 0.5f))
+                            colors = listOf(accentColor, accentColor.copy(alpha = 0.55f))
                         )
                     )
             )
 
             Box(
                 modifier = Modifier
-                    .size(10.dp)
+                    .size(8.dp)
                     .clip(CircleShape)
                     .background(
                         when (state) {
                             WebViewState.LOADING -> Color(0xFFFFA726)
                             WebViewState.ERROR -> Color(0xFFEF5350)
                             WebViewState.SUCCESS -> Color(0xFF66BB6A)
-                            WebViewState.IDLE -> Color.Gray
+                            WebViewState.IDLE -> colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                         }
                     )
             )
 
             Text(
                 text = service.name, style = MaterialTheme.typography.bodyLarge.copy(
-                    fontWeight = FontWeight.SemiBold, letterSpacing = 0.2.sp
+                    fontWeight = FontWeight.SemiBold, letterSpacing = 0.1.sp
                 ), color = colorScheme.onSurface, modifier = Modifier.weight(1f)
             )
 
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isFavorite) accentColor.copy(alpha = 0.15f)
-                        else Color.Transparent
-                    )
+            IconButton(
+                onClick = onFavoriteToggle, modifier = Modifier.size(34.dp)
             ) {
-                IconButton(
-                    onClick = onFavoriteToggle, modifier = Modifier.size(36.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                        contentDescription = if (isFavorite) stringResource(R.string.action_unfavorite)
-                        else stringResource(R.string.action_favorite),
-                        tint = if (isFavorite) Color(0xFFFFB300) else colorScheme.onSurfaceVariant.copy(
-                            alpha = 0.6f
-                        ),
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                Icon(
+                    imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    contentDescription = if (isFavorite) stringResource(R.string.action_unfavorite)
+                    else stringResource(R.string.action_favorite),
+                    tint = if (isFavorite) colorScheme.primary else colorScheme.onSurfaceVariant.copy(
+                        alpha = 0.55f
+                    ),
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }

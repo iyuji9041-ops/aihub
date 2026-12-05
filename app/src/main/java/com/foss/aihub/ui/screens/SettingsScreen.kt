@@ -171,6 +171,8 @@ fun SettingsScreen(
     var freezeMode by remember { mutableStateOf(settings.freezeMode) }
 
     var selectedTheme by remember { mutableStateOf(settings.theme) }
+    var dockOrientation by remember { mutableStateOf(settings.dockOrientation) }
+    var homeLayoutMode by remember { mutableStateOf(settings.homeLayoutMode) }
     var enableZoom by remember { mutableStateOf(settings.enableZoom) }
     var desktopView by remember { mutableStateOf(settings.desktopView) }
     var thirdPartyCookies by remember { mutableStateOf(settings.thirdPartyCookies) }
@@ -244,6 +246,8 @@ fun SettingsScreen(
                         it.audioAllowedHosts = restored.audioAllowedHosts
                         it.videoAllowedHosts = restored.videoAllowedHosts
                         it.videoAllowOnWifi = restored.videoAllowOnWifi
+                        it.dockOrientation = restored.dockOrientation
+                        it.homeLayoutMode = restored.homeLayoutMode
                     }
 
                     loadLastAi = restored.loadLastOpenedAI
@@ -274,6 +278,8 @@ fun SettingsScreen(
                     audioAllowedHosts = restored.audioAllowedHosts
                     videoAllowedHosts = restored.videoAllowedHosts
                     videoAllowOnWifi = restored.videoAllowOnWifi
+                    dockOrientation = restored.dockOrientation
+                    homeLayoutMode = restored.homeLayoutMode
                     proxyOption = if (restored.isProxy) restored.proxyType else "none"
                     proxyHost = restored.proxyHost
                     proxyPort = restored.proxyPort
@@ -363,6 +369,12 @@ fun SettingsScreen(
     LaunchedEffect(selectedTheme) {
         settingsManager.updateSettings { it.theme = selectedTheme }
     }
+    LaunchedEffect(dockOrientation) {
+        settingsManager.updateSettings { it.dockOrientation = dockOrientation }
+    }
+    LaunchedEffect(homeLayoutMode) {
+        settingsManager.updateSettings { it.homeLayoutMode = homeLayoutMode }
+    }
 
     LaunchedEffect(thirdPartyCookies) {
         settingsManager.updateSettings { it.thirdPartyCookies = thirdPartyCookies }
@@ -437,6 +449,65 @@ fun SettingsScreen(
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = { selectedTheme = key },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                    leadingIcon = if (isSelected) {
+                                        { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                    } else null
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 4.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        )
+
+                        Text(
+                            text = "Floating Pill Dock",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val dockOptions = listOf(
+                            "vertical" to "Vertical Right Pill",
+                            "horizontal" to "Horizontal Bottom Pill"
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            dockOptions.forEach { (key, label) ->
+                                val isSelected = dockOrientation == key
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { dockOrientation = key },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                    leadingIcon = if (isSelected) {
+                                        { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                    } else null
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "Home Layout Style",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        val homeLayoutOptions = listOf(
+                            "cards" to "2-Column Cards",
+                            "chips" to "Compact Chips"
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            homeLayoutOptions.forEach { (key, label) ->
+                                val isSelected = homeLayoutMode == key
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { homeLayoutMode = key },
                                     label = { Text(label, style = MaterialTheme.typography.labelSmall) },
                                     leadingIcon = if (isSelected) {
                                         { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }

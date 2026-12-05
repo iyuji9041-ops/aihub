@@ -40,10 +40,13 @@ import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
+import com.foss.aihub.ui.components.DockOrientation
 import com.foss.aihub.ui.components.DockTab
 import com.foss.aihub.ui.components.PillDock
 import com.foss.aihub.ui.screens.dialogs.ToolAction
@@ -282,9 +285,11 @@ fun AiHubApp(
     var showActiveTabsDialog by remember { mutableStateOf(false) }
     var dockCollapsed by remember { mutableStateOf(false) }
 
-    // Home composer state (hoisted so the Prompt Vault can fill it)
+    // Home composer & search state (hoisted so the Prompt Vault and Dock search can control them)
     var homeDraft by remember { mutableStateOf("") }
     var homeTarget by remember { mutableStateOf(selectedService) }
+    var homeSearchVisible by remember { mutableStateOf(false) }
+    var homeComposerVisible by remember { mutableStateOf(false) }
 
     // Feature 4: Broadcast Bar
     var showBroadcastBar by remember { mutableStateOf(false) }
@@ -888,31 +893,123 @@ fun AiHubApp(
             )
         },
     ) {
+        val dockOrientation = DockOrientation.fromSetting(settings.dockOrientation)
+        val currentHost = remember(selectedService.url) {
+            try {
+                android.net.Uri.parse(selectedService.url).host?.lowercase() ?: ""
+            } catch (_: Exception) {
+                ""
+            }
+        }
+        val isCurrentAudioAllowed = remember(currentHost, settings.audioAllowedHosts) {
+            currentHost.isNotBlank() && settings.audioAllowedHosts.any { h ->
+                val hl = h.trim().lowercase()
+                currentHost == hl || currentHost.endsWith(".$hl") || hl.endsWith(".$currentHost")
+            }
+        }
+        val isCurrentVideoAllowed = remember(currentHost, settings.videoAllowedHosts) {
+            currentHost.isNotBlank() && settings.videoAllowedHosts.any { h ->
+                val hl = h.trim().lowercase()
+                currentHost == hl || currentHost.endsWith(".$hl") || hl.endsWith(".$currentHost")
+            }
+        }
+        val toggleCurrentAudio: () -> Unit = {
+            if (currentHost.isNotBlank()) {
+                val currentlyAllowed = isCurrentAudioAllowed
+                val newAllowed = !currentlyAllowed
+                val newSet = if (currentlyAllowed) {
+                    settings.audioAllowedHosts.filterNot { h ->
+                        val hl = h.trim().lowercase()
+                        currentHost == hl || currentHost.endsWith(".$hl") || hl.endsWith(".$currentHost")
+                    }.toSet()
+                } else {
+                    settings.audioAllowedHosts + currentHost
+                }
+                settingsManager.updateSettings { it.audioAllowedHosts = newSet }
+
+                val currentWebView = webViews[selectedService.name]
+                if (!newAllowed) {
+                    val muteJs = "window.__aihubMuteAudio = true; document.querySelectorAll('video,audio').forEach(m=>{m.muted=true;m.volume=0}); window.speechSynthesis&&speechSynthesis.cancel();"
+                    currentWebView?.evaluateJavascript(muteJs, null)
+                } else {
+                    val unmuteJs = "window.__aihubMuteAudio = false; document.querySelectorAll('video,audio').forEach(m=>{m.muted=false;m.volume=1});"
+                    currentWebView?.evaluateJavascript(unmuteJs, null)
+                }
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                        message = if (newAllowed) "Audio unblocked for $currentHost" else "Audio blocked for $currentHost",
+                        duration = SnackbarDuration.Short
+                    )
+                }
+            }
+        }
+        val toggleCurrentVideo: () -> Unit = {
+            if (currentHost.isNotBlank()) {
+                val currentlyAllowed = isCurrentVideoAllowed
+                val newAllowed = !currentlyAllowed
+                val newSet = if (currentlyAllowed) {
+                    settings.videoAllowedHosts.filterNot { h ->
+                        val hl = h.trim().lowercase()
+                        currentHost == hl || currentHost.endsWith(".$hl") || hl.endsWith(".$currentHost")
+                    }.toSet()
+                } else {
+                    settings.videoAllowedHosts + currentHost
+                }
+                settingsManager.updateSettings { it.videoAllowedHosts = newSet }
+
+                val currentWebView = webViews[selectedService.name]
+                val blockVideo = !newAllowed
+                currentWebView?.evaluateJavascript(
+                    "window.__aihubBlockVideo = $blockVideo; if($blockVideo){document.querySelectorAll('video').forEach(v=>v.pause());}",
+                    null
+                )
+                currentWebView?.settings?.mediaPlaybackRequiresUserGesture = !newAllowed
+                scope.launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                        message = if (newAllowed) "Video unblocked for $currentHost" else "Video blocked for $currentHost",
+                        duration = SnackbarDuration.Short
+                    )
+                }
+            }
+        }
+        val handleDockFreeze: () -> Unit = {
+            when {
+                showHomeDashboard -> freezeAllBackgroundServices(includeSelected = true)
+                selectedService.name in frozenServices -> wakeService(selectedService.name)
+                else -> {
+                    freezeServiceNow(selectedService.name)
+                    freezeAllBackgroundServices()
+                }
+            }
+        }
+        val dockFrozenState = if (showHomeDashboard) {
+            webViews.isNotEmpty() && webViews.keys.all { it in frozenServices }
+        } else {
+            selectedService.name in frozenServices
+        }
+        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val showPillDock = !isImmersiveMode && !imeVisible && !showBroadcastBar
+        val dockSearchAction: () -> Unit = {
+            if (!showHomeDashboard) {
+                showHomeDashboard = true
+                homeSearchVisible = true
+            } else {
+                homeSearchVisible = !homeSearchVisible
+            }
+        }
+        val dockHomeAction: () -> Unit = {
+            if (!showHomeDashboard || webViews.containsKey(selectedService.name)) {
+                showHomeDashboard = !showHomeDashboard
+            }
+        }
+
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .imePadding(),
             topBar = {
-                val currentHost = remember(selectedService.url) {
-                    try {
-                        android.net.Uri.parse(selectedService.url).host?.lowercase() ?: ""
-                    } catch (_: Exception) {
-                        ""
-                    }
-                }
-                val isCurrentAudioAllowed = remember(currentHost, settings.audioAllowedHosts) {
-                    currentHost.isNotBlank() && settings.audioAllowedHosts.any { h ->
-                        val hl = h.trim().lowercase()
-                        currentHost == hl || currentHost.endsWith(".$hl") || hl.endsWith(".$currentHost")
-                    }
-                }
-                val isCurrentVideoAllowed = remember(currentHost, settings.videoAllowedHosts) {
-                    currentHost.isNotBlank() && settings.videoAllowedHosts.any { h ->
-                        val hl = h.trim().lowercase()
-                        currentHost == hl || currentHost.endsWith(".$hl") || hl.endsWith(".$currentHost")
-                    }
-                }
-
                 AiHubAppBar(
                     selectedService = selectedService,
                     onMenuClick = {
@@ -953,75 +1050,9 @@ fun AiHubApp(
                     },
                     isDesktopMode = settings.desktopView,
                     isAudioAllowed = isCurrentAudioAllowed,
-                    onToggleAudio = {
-                        if (currentHost.isNotBlank()) {
-                            val currentlyAllowed = isCurrentAudioAllowed
-                            val newAllowed = !currentlyAllowed
-                            val newSet = if (currentlyAllowed) {
-                                settings.audioAllowedHosts.filterNot { h ->
-                                    val hl = h.trim().lowercase()
-                                    currentHost == hl || currentHost.endsWith(".$hl") || hl.endsWith(".$currentHost")
-                                }.toSet()
-                            } else {
-                                settings.audioAllowedHosts + currentHost
-                            }
-                            settingsManager.updateSettings { it.audioAllowedHosts = newSet }
-
-                            val currentWebView = webViews[selectedService.name]
-                            if (!newAllowed) {
-                                val muteJs = "window.__aihubMuteAudio = true; document.querySelectorAll('video,audio').forEach(m=>{m.muted=true;m.volume=0}); window.speechSynthesis&&speechSynthesis.cancel();"
-                                currentWebView?.evaluateJavascript(muteJs, null)
-                                scope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    snackbarHostState.showSnackbar(
-                                        message = "Audio blocked for $currentHost",
-                                        duration = SnackbarDuration.Short
-                                    )
-                                }
-                            } else {
-                                val unmuteJs = "window.__aihubMuteAudio = false; document.querySelectorAll('video,audio').forEach(m=>{m.muted=false;m.volume=1});"
-                                currentWebView?.evaluateJavascript(unmuteJs, null)
-                                scope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    snackbarHostState.showSnackbar(
-                                        message = "Audio unblocked for $currentHost",
-                                        duration = SnackbarDuration.Short
-                                    )
-                                }
-                            }
-                        }
-                    },
+                    onToggleAudio = toggleCurrentAudio,
                     isVideoAllowed = isCurrentVideoAllowed,
-                    onToggleVideo = {
-                        if (currentHost.isNotBlank()) {
-                            val currentlyAllowed = isCurrentVideoAllowed
-                            val newAllowed = !currentlyAllowed
-                            val newSet = if (currentlyAllowed) {
-                                settings.videoAllowedHosts.filterNot { h ->
-                                    val hl = h.trim().lowercase()
-                                    currentHost == hl || currentHost.endsWith(".$hl") || hl.endsWith(".$currentHost")
-                                }.toSet()
-                            } else {
-                                settings.videoAllowedHosts + currentHost
-                            }
-                            settingsManager.updateSettings { it.videoAllowedHosts = newSet }
-
-                            val currentWebView = webViews[selectedService.name]
-                            val blockVideo = !newAllowed
-                            currentWebView?.evaluateJavascript(
-                                "window.__aihubBlockVideo = $blockVideo; if($blockVideo){document.querySelectorAll('video').forEach(v=>v.pause());}",
-                                null
-                            )
-                            currentWebView?.settings?.mediaPlaybackRequiresUserGesture = !newAllowed
-                            scope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar(
-                                    message = if (newAllowed) "Video unblocked for $currentHost" else "Video blocked for $currentHost",
-                                    duration = SnackbarDuration.Short
-                                )
-                            }
-                        }
-                    },
+                    onToggleVideo = toggleCurrentVideo,
                     onToggleImmersiveMode = { toggleImmersiveMode() },
                     isImmersiveMode = isImmersiveMode,
                     onNextService = { cycleService(forward = true) },
@@ -1147,37 +1178,25 @@ fun AiHubApp(
                 )
             },
             bottomBar = {
-                // Hidden in immersive mode and while the keyboard is open (keeps the chat input visible)
-                val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-                if (!isImmersiveMode && !imeVisible) {
+                if (dockOrientation == DockOrientation.HORIZONTAL && showPillDock) {
                     PillDock(
+                        orientation = DockOrientation.HORIZONTAL,
                         selected = if (showHomeDashboard) DockTab.HOME else DockTab.TABS,
                         tabCount = webViews.size,
-                        isFrozen = if (showHomeDashboard) {
-                            webViews.isNotEmpty() && webViews.keys.all { it in frozenServices }
-                        } else {
-                            selectedService.name in frozenServices
-                        },
+                        isFrozen = dockFrozenState,
+                        isAudioAllowed = isCurrentAudioAllowed,
+                        isVideoAllowed = isCurrentVideoAllowed,
                         collapsed = dockCollapsed,
                         onCollapsedChange = { dockCollapsed = it },
-                        onHome = {
-                            if (!showHomeDashboard || webViews.containsKey(selectedService.name)) {
-                                showHomeDashboard = !showHomeDashboard
-                            }
-                        },
+                        onAdd = { showRequestNewAiScreen = true },
+                        onSearch = dockSearchAction,
+                        onHome = dockHomeAction,
                         onTabs = { showActiveTabsDialog = true },
-                        onFreeze = {
-                            when {
-                                showHomeDashboard -> freezeAllBackgroundServices(includeSelected = true)
-                                selectedService.name in frozenServices -> wakeService(selectedService.name)
-                                else -> {
-                                    freezeServiceNow(selectedService.name)
-                                    freezeAllBackgroundServices()
-                                }
-                            }
-                        },
+                        onFreeze = handleDockFreeze,
                         onFreezeLongPress = { toggleFreezeMode() },
                         onVault = { showPromptVault = true },
+                        onToggleAudio = toggleCurrentAudio,
+                        onToggleVideo = toggleCurrentVideo,
                         onMore = { showToolsSheet = true }
                     )
                 }
@@ -1207,6 +1226,14 @@ fun AiHubApp(
                         frozenServices = frozenServices,
                         targetService = homeTarget,
                         draft = homeDraft,
+                        layoutMode = settings.homeLayoutMode,
+                        searchVisible = homeSearchVisible,
+                        composerVisible = homeComposerVisible,
+                        onLayoutModeChange = { mode ->
+                            settingsManager.updateSettings { it.homeLayoutMode = mode }
+                        },
+                        onSearchVisibleChange = { homeSearchVisible = it },
+                        onComposerVisibleChange = { homeComposerVisible = it },
                         onDraftChange = { homeDraft = it },
                         onTargetChange = { homeTarget = it },
                         onServiceSelected = { service ->
@@ -1224,8 +1251,6 @@ fun AiHubApp(
                                 }
                             }
                         },
-                        onFreezeAllBackground = { freezeAllBackgroundServices(includeSelected = true) },
-                        onRequestNewAi = { showRequestNewAiScreen = true },
                         onOpenVault = { showPromptVault = true },
                         onPromptSubmit = { text, target ->
                             homeDraft = ""
@@ -1421,6 +1446,31 @@ fun AiHubApp(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
+                    )
+                }
+
+                // Vertical Right Floating Pill Dock overlay
+                if (dockOrientation == DockOrientation.VERTICAL && showPillDock) {
+                    PillDock(
+                        orientation = DockOrientation.VERTICAL,
+                        selected = if (showHomeDashboard) DockTab.HOME else DockTab.TABS,
+                        tabCount = webViews.size,
+                        isFrozen = dockFrozenState,
+                        isAudioAllowed = isCurrentAudioAllowed,
+                        isVideoAllowed = isCurrentVideoAllowed,
+                        collapsed = dockCollapsed,
+                        onCollapsedChange = { dockCollapsed = it },
+                        onAdd = { showRequestNewAiScreen = true },
+                        onSearch = dockSearchAction,
+                        onHome = dockHomeAction,
+                        onTabs = { showActiveTabsDialog = true },
+                        onFreeze = handleDockFreeze,
+                        onFreezeLongPress = { toggleFreezeMode() },
+                        onVault = { showPromptVault = true },
+                        onToggleAudio = toggleCurrentAudio,
+                        onToggleVideo = toggleCurrentVideo,
+                        onMore = { showToolsSheet = true },
+                        modifier = Modifier.align(Alignment.BottomEnd)
                     )
                 }
             }
@@ -1761,6 +1811,7 @@ fun AiHubApp(
                         sendPrompt(homeTarget, promptText, autoSubmit = true)
                     } else {
                         homeDraft = promptText
+                        homeComposerVisible = true
                     }
                 } else {
                     sendPrompt(selectedService, promptText, autoSubmit)
@@ -1771,9 +1822,23 @@ fun AiHubApp(
     }
 
     if (showToolsSheet) {
+        val isVerticalDock = DockOrientation.fromSetting(settings.dockOrientation) == DockOrientation.VERTICAL
         ToolsSheet(
             onDismiss = { showToolsSheet = false },
             actions = listOf(
+                ToolAction(Icons.Rounded.Layers, "Active Tabs (${webViews.size})", webViews.isNotEmpty()) {
+                    showToolsSheet = false
+                    showActiveTabsDialog = true
+                },
+                ToolAction(
+                    Icons.Rounded.SwapHoriz,
+                    if (isVerticalDock) "Dock: Vertical" else "Dock: Horizontal",
+                    isVerticalDock
+                ) {
+                    val next = if (isVerticalDock) "horizontal" else "vertical"
+                    settingsManager.updateSettings { it.dockOrientation = next }
+                    dockCollapsed = false
+                },
                 ToolAction(Icons.Rounded.Campaign, "Broadcast", showBroadcastBar) {
                     showToolsSheet = false
                     showBroadcastBar = !showBroadcastBar

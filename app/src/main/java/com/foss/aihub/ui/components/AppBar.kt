@@ -8,7 +8,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -82,6 +84,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.foss.aihub.R
 import com.foss.aihub.models.AiService
 import com.foss.aihub.ui.screens.dialogs.ActiveServicesDialog
@@ -250,7 +253,52 @@ fun AiHubAppBar(
                 }
             },
             actions = {
-                if (!dockMode) {
+                if (dockMode) {
+                    val frozenTabCount = loadedServiceNames.count { it in frozenServices }
+                    val activeTabCount = (loadedServiceNames.size - frozenTabCount).coerceAtLeast(0)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(end = 2.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xFF133618),
+                            contentColor = Color(0xFF75F98A),
+                            border = BorderStroke(0.8.dp, Color(0xFF75F98A).copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { showServicesDialog = true }
+                        ) {
+                            Text(
+                                text = if (isHomeActive) "• $activeTabCount Active" else "• $activeTabCount",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xFF162D4A),
+                            contentColor = Color(0xFF9DD2FF),
+                            border = BorderStroke(0.8.dp, Color(0xFF9DD2FF).copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { showServicesDialog = true }
+                        ) {
+                            Text(
+                                text = if (isHomeActive) "❄ $frozenTabCount Frozen" else "❄ $frozenTabCount",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                } else {
                 // 1. Home Dashboard button
                 TooltipIconButton(
                     tooltipText = if (isHomeActive) "Close Home Dashboard" else "Bento Home Dashboard",
@@ -300,8 +348,6 @@ fun AiHubAppBar(
                     )
                 }
 
-                }
-
                 // 4. Video button
                 TooltipIconButton(
                     tooltipText = if (isVideoAllowed) "Block Video" else "Unblock Video",
@@ -332,6 +378,8 @@ fun AiHubAppBar(
                         tint = if (isAudioAllowed) colorScheme.primary else colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp)
                     )
+                }
+
                 }
 
                 if (!isCompactScreen && !dockMode) {

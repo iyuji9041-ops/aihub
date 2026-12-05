@@ -36,5 +36,7 @@ data class AppSettings(
     var preferredLoginRequired: Boolean? = null,
     var audioAllowedHosts: Set<String> = emptySet(),
     var videoAllowedHosts: Set<String> = emptySet(),
-    var videoAllowOnWifi: Boolean = false
+    var videoAllowOnWifi: Boolean = false,
+    var dockOrientation: String = "vertical",
+    var homeLayoutMode: String = "cards"
 )
