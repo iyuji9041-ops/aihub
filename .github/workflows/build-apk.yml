@@ -42,7 +42,9 @@ jobs:
           fi
 
       - name: Build APKs (Release & Debug)
-        run: ./gradlew assembleRelease assembleDebug --stacktrace --no-daemon
+        run: |
+          ./gradlew assembleRelease --stacktrace --no-daemon
+          ./gradlew assembleDebug --stacktrace --no-daemon
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
