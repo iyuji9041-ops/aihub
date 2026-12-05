@@ -53,6 +53,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -159,7 +160,8 @@ fun AiHubAppBar(
     // dockMode = true: Home / Freeze / Vault / Tabs / Broadcast / Split live in the bottom PillDock
     dockMode: Boolean = false,
     externalServicesDialog: Boolean = false,
-    onExternalServicesDialogDismiss: () -> Unit = {}
+    onExternalServicesDialogDismiss: () -> Unit = {},
+    onToolsClick: (() -> Unit)? = null
 ) {
     var showServicesDialog by remember { mutableStateOf(false) }
     var showClearDataDialog by remember { mutableStateOf(false) }
@@ -208,8 +210,9 @@ fun AiHubAppBar(
                     ) {
                         Text(
                             text = if (isHomeActive) "AI Hub Home" else service.name,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.2).sp,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
@@ -263,39 +266,61 @@ fun AiHubAppBar(
                     ) {
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xFF133618),
-                            contentColor = Color(0xFF75F98A),
-                            border = BorderStroke(0.8.dp, Color(0xFF75F98A).copy(alpha = 0.35f)),
+                            color = Color(0xFF1C2A20),
+                            contentColor = Color(0xFF7CC488),
+                            border = BorderStroke(1.dp, Color(0xFF2F4736)),
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .clickable { showServicesDialog = true }
                         ) {
-                            Text(
-                                text = if (isHomeActive) "• $activeTabCount Active" else "• $activeTabCount",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF7CC488))
+                                )
+                                Text(
+                                    text = if (isHomeActive) "$activeTabCount Active" else "$activeTabCount",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                         Surface(
                             shape = CircleShape,
-                            color = Color(0xFF162D4A),
-                            contentColor = Color(0xFF9DD2FF),
-                            border = BorderStroke(0.8.dp, Color(0xFF9DD2FF).copy(alpha = 0.35f)),
+                            color = Color(0xFF1B2631),
+                            contentColor = Color(0xFF7AB8F5),
+                            border = BorderStroke(1.dp, Color(0xFF2D4052)),
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .clickable { showServicesDialog = true }
                         ) {
-                            Text(
-                                text = if (isHomeActive) "❄ $frozenTabCount Frozen" else "❄ $frozenTabCount",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AcUnit,
+                                    contentDescription = null,
+                                    tint = Color(0xFF7AB8F5),
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = if (isHomeActive) "$frozenTabCount Frozen" else "$frozenTabCount",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 } else {
@@ -451,11 +476,17 @@ fun AiHubAppBar(
 
                 }
 
-                // Overflow Menu
+                // Overflow / Tools button
                 Box {
                     TooltipIconButton(
-                        tooltipText = stringResource(R.string.action_more_options),
-                        onClick = { expanded = true },
+                        tooltipText = if (dockMode && onToolsClick != null) "Tools" else stringResource(R.string.action_more_options),
+                        onClick = {
+                            if (dockMode && onToolsClick != null) {
+                                onToolsClick()
+                            } else {
+                                expanded = true
+                            }
+                        },
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)
@@ -630,6 +661,11 @@ fun AiHubAppBar(
                 actionIconContentColor = colorScheme.onSurfaceVariant
             ),
             windowInsets = TopAppBarDefaults.windowInsets,
+        )
+
+        HorizontalDivider(
+            thickness = 0.8.dp,
+            color = colorScheme.outlineVariant.copy(alpha = 0.6f)
         )
 
         LoadingLine(

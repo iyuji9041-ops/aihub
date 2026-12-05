@@ -28,6 +28,19 @@ class SettingsManager(context: Context) {
         if (!sharedPref.contains(KEY_THIRD_PARTY_COOKIES)) {
             sharedPref.edit { putBoolean(KEY_THIRD_PARTY_COOKIES, true) }
         }
+        if (!sharedPref.getBoolean("warm_pill_defaults_v1", false)) {
+            sharedPref.edit {
+                val existingTheme = sharedPref.getString(KEY_THEME, "auto")
+                if (existingTheme == "auto") {
+                    putString(KEY_THEME, "claude")
+                }
+                val existingLayout = sharedPref.getString(KEY_HOME_LAYOUT_MODE, "cards")
+                if (existingLayout == "cards") {
+                    putString(KEY_HOME_LAYOUT_MODE, "3col")
+                }
+                putBoolean("warm_pill_defaults_v1", true)
+            }
+        }
     }
 
     private val _settingsFlow = MutableStateFlow(loadSettings())
@@ -124,7 +137,7 @@ class SettingsManager(context: Context) {
     }
 
     fun loadSettings(): AppSettings = AppSettings(
-        theme = sharedPref.getString(KEY_THEME, "auto") ?: "auto",
+        theme = sharedPref.getString(KEY_THEME, "claude") ?: "claude",
         loadLastOpenedAI = sharedPref.getBoolean(KEY_LOAD_LAST_OPENED_AI, true),
         multipleDefaultAi = sharedPref.getBoolean(KEY_MULTIPLE_DEFAULT_AI, false),
         defaultServiceName = sharedPref.getString(KEY_DEFAULT_SERVICE_NAME, null),
@@ -177,7 +190,7 @@ class SettingsManager(context: Context) {
         },
         videoAllowOnWifi = sharedPref.getBoolean(KEY_VIDEO_ALLOW_ON_WIFI, false),
         dockOrientation = sharedPref.getString(KEY_DOCK_ORIENTATION, "vertical") ?: "vertical",
-        homeLayoutMode = sharedPref.getString(KEY_HOME_LAYOUT_MODE, "cards") ?: "cards"
+        homeLayoutMode = sharedPref.getString(KEY_HOME_LAYOUT_MODE, "3col") ?: "3col"
     )
 
     private fun saveSettings(settings: AppSettings) {

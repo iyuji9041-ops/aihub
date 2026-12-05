@@ -1,7 +1,7 @@
 package com.foss.aihub.models
 
 data class AppSettings(
-    var theme: String = "auto",
+    var theme: String = "claude",
     var loadLastOpenedAI: Boolean = true,
     var multipleDefaultAi: Boolean = false,
     var defaultServiceName: String?,
@@ -38,5 +38,5 @@ data class AppSettings(
     var videoAllowedHosts: Set<String> = emptySet(),
     var videoAllowOnWifi: Boolean = false,
     var dockOrientation: String = "vertical",
-    var homeLayoutMode: String = "cards"
+    var homeLayoutMode: String = "3col"
 )

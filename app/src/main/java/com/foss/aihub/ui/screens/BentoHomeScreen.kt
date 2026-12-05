@@ -34,9 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ElectricBolt
-import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -61,24 +59,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.foss.aihub.models.AiService
+import com.foss.aihub.ui.components.TonalMonogramAvatar
 import com.foss.aihub.ui.components.frostedBorder
 
-private val ActiveGreen = Color(0xFF75F98A)
-private val FrozenBlue = Color(0xFF9DD2FF)
-private val ReadyDotGreen = Color(0xFF81C784)
+private val ReadyActiveGreen = Color(0xFF7CC488)
+private val FrozenBlue = Color(0xFF7AB8F5)
+private val ActiveCardBg = Color(0xFF1B261E)
+private val FrozenCardBg = Color(0xFF1A232C)
 
 /**
- * Home dashboard supporting both 2-column pill cards and compact flowing chips,
- * plus collapsible search/category filter and quick prompt composer.
+ * Material 3 Pill Home dashboard supporting 3-Col Pills, 2-Col Pills, and Mini Chips
+ * matching the HTML prototype, with vertical-dock edge clearance, live filtering, and Ask AI.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -91,9 +89,12 @@ fun BentoHomeScreen(
     targetService: AiService,
     draft: String,
     layoutMode: String,
+    searchQuery: String,
     searchVisible: Boolean,
     composerVisible: Boolean,
+    hasVerticalDock: Boolean,
     onLayoutModeChange: (String) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
     onSearchVisibleChange: (Boolean) -> Unit,
     onComposerVisibleChange: (Boolean) -> Unit,
     onDraftChange: (String) -> Unit,
@@ -104,7 +105,6 @@ fun BentoHomeScreen(
     onPromptSubmit: (text: String, target: AiService) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf<String?>(null) }
 
     val enabledList = remember(aiServices, enabledServices) {
@@ -115,8 +115,8 @@ fun BentoHomeScreen(
     val categories = remember(enabledList) {
         enabledList.map { it.category }.distinct().sortedBy { it.lowercase() }
     }
-    val visible = remember(enabledList, favoriteServices, query, category) {
-        val q = query.trim().lowercase()
+    val visible = remember(enabledList, favoriteServices, searchQuery, category) {
+        val q = searchQuery.trim().lowercase()
         enabledList
             .filter { s ->
                 (category == null || s.category == category) &&
@@ -135,37 +135,84 @@ fun BentoHomeScreen(
         .distinctBy { it.name }
         .take(12)
 
-    val isChipsMode = layoutMode.equals("chips", ignoreCase = true)
+    val normalizedMode = when {
+        layoutMode.equals("chips", ignoreCase = true) -> "chips"
+        layoutMode.equals("2col", ignoreCase = true) || layoutMode.equals("cards", ignoreCase = true) -> "2col"
+        else -> "3col"
+    }
 
     LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
+        columns = GridCells.Fixed(if (normalizedMode == "3col") 3 else 2),
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 104.dp),
+        contentPadding = PaddingValues(
+            start = 12.dp,
+            end = if (hasVerticalDock) 68.dp else 12.dp,
+            top = 10.dp,
+            bottom = if (hasVerticalDock) 36.dp else 104.dp
+        ),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. Sleek Home Bar: [Cards | Chips] toggle + [Search] + [Ask AI]
+        // 1. Prototype Top Switcher Bar: [3-Col | 2-Col | Chips] + [Ask AI]
         item(key = "hdr_controls", span = { GridItemSpan(maxLineSpan) }) {
             HomeControlsStrip(
-                isChipsMode = isChipsMode,
-                searchVisible = searchVisible,
+                layoutMode = normalizedMode,
                 composerVisible = composerVisible,
-                onSelectCards = { onLayoutModeChange("cards") },
-                onSelectChips = { onLayoutModeChange("chips") },
-                onToggleSearch = {
-                    if (searchVisible) {
-                        query = ""
-                        category = null
-                    }
-                    onSearchVisibleChange(!searchVisible)
-                },
+                onSelectMode = onLayoutModeChange,
                 onToggleComposer = { onComposerVisibleChange(!composerVisible) }
             )
         }
 
-        // 2. Collapsible Prompt Composer
+        // 2. Active Filter Banner when search or category filter is active
+        if (searchQuery.isNotBlank() || category != null) {
+            item(key = "hdr_filter_banner", span = { GridItemSpan(maxLineSpan) }) {
+                val scheme = MaterialTheme.colorScheme
+                Surface(
+                    shape = CircleShape,
+                    color = scheme.surfaceContainer,
+                    border = BorderStroke(1.dp, scheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (searchQuery.isNotBlank()) {
+                                "Search: \"$searchQuery\" (${visible.size})"
+                            } else {
+                                "Category: $category (${visible.size})"
+                            },
+                            fontSize = 11.sp,
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "Show All",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.primary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    onSearchQueryChange("")
+                                    category = null
+                                    onSearchVisibleChange(false)
+                                }
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 3. Collapsible Prompt Composer
         if (composerVisible) {
             item(key = "hdr_composer", span = { GridItemSpan(maxLineSpan) }) {
                 PromptComposer(
@@ -180,21 +227,21 @@ fun BentoHomeScreen(
             }
         }
 
-        // 3. Collapsible Search + Category Filter Chips
+        // 4. Collapsible Search + Category Filter Chips (when Horizontal dock Search used)
         if (searchVisible) {
             item(key = "hdr_search", span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = query,
-                        onValueChange = { query = it },
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = { Text("Search ${enabledList.size} services...") },
                         leadingIcon = {
                             Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp))
                         },
                         trailingIcon = {
-                            AnimatedVisibility(visible = query.isNotEmpty()) {
-                                IconButton(onClick = { query = "" }) {
+                            AnimatedVisibility(visible = searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onSearchQueryChange("") }) {
                                     Icon(Icons.Rounded.Clear, contentDescription = "Clear", modifier = Modifier.size(18.dp))
                                 }
                             }
@@ -205,7 +252,7 @@ fun BentoHomeScreen(
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
                         )
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -228,48 +275,108 @@ fun BentoHomeScreen(
             }
         }
 
-        // 4. Services List: either 2-column pill cards OR compact flowing chips
+        // 5. Empty State or Services in Selected Pill Mode
         if (visible.isEmpty()) {
             item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    text = "No services match your search",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
+                val scheme = MaterialTheme.colorScheme
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 24.dp)
-                )
-            }
-        } else if (isChipsMode) {
-            item(key = "chips_flow", span = { GridItemSpan(maxLineSpan) }) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(vertical = 44.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    visible.forEach { service ->
-                        ServiceCompactChip(
-                            service = service,
-                            isLoaded = service.name in loadedServiceNames,
-                            isFrozen = service.name in frozenServices,
-                            isFavorite = service.name in favoriteServices,
-                            onClick = { onServiceSelected(service) },
-                            onLongClick = { onToggleFavorite(service.name) }
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainer,
+                        border = BorderStroke(1.dp, scheme.outlineVariant),
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "No matching AI pills",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surfaceContainerHighest,
+                        border = BorderStroke(1.dp, scheme.outlineVariant),
+                        modifier = Modifier
+                            .padding(top = 4.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                onSearchQueryChange("")
+                                category = null
+                            }
+                    ) {
+                        Text(
+                            text = "Reset Filter",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp)
                         )
                     }
                 }
             }
         } else {
-            items(visible, key = { "svc_${it.name}" }) { service ->
-                ServiceColumnCard(
-                    service = service,
-                    isLoaded = service.name in loadedServiceNames,
-                    isFrozen = service.name in frozenServices,
-                    isFavorite = service.name in favoriteServices,
-                    onClick = { onServiceSelected(service) },
-                    onToggleFavorite = { onToggleFavorite(service.name) }
-                )
+            when (normalizedMode) {
+                "3col" -> {
+                    items(visible, key = { "svc3_${it.name}" }) { service ->
+                        Service3ColPill(
+                            service = service,
+                            isLoaded = service.name in loadedServiceNames,
+                            isFrozen = service.name in frozenServices,
+                            isFavorite = service.name in favoriteServices,
+                            onClick = { onServiceSelected(service) },
+                            onToggleFavorite = { onToggleFavorite(service.name) }
+                        )
+                    }
+                }
+
+                "2col" -> {
+                    items(visible, key = { "svc2_${it.name}" }) { service ->
+                        Service2ColPill(
+                            service = service,
+                            isLoaded = service.name in loadedServiceNames,
+                            isFrozen = service.name in frozenServices,
+                            isFavorite = service.name in favoriteServices,
+                            onClick = { onServiceSelected(service) },
+                            onToggleFavorite = { onToggleFavorite(service.name) }
+                        )
+                    }
+                }
+
+                else -> {
+                    item(key = "chips_flow", span = { GridItemSpan(maxLineSpan) }) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            visible.forEach { service ->
+                                ServiceMiniChip(
+                                    service = service,
+                                    isLoaded = service.name in loadedServiceNames,
+                                    isFrozen = service.name in frozenServices,
+                                    isFavorite = service.name in favoriteServices,
+                                    onClick = { onServiceSelected(service) },
+                                    onLongClick = { onToggleFavorite(service.name) }
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -277,12 +384,9 @@ fun BentoHomeScreen(
 
 @Composable
 private fun HomeControlsStrip(
-    isChipsMode: Boolean,
-    searchVisible: Boolean,
+    layoutMode: String,
     composerVisible: Boolean,
-    onSelectCards: () -> Unit,
-    onSelectChips: () -> Unit,
-    onToggleSearch: () -> Unit,
+    onSelectMode: (String) -> Unit,
     onToggleComposer: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -291,147 +395,120 @@ private fun HomeControlsStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Segmented Cards / Chips Switcher
+        // Segmented Pill Switcher matching HTML prototype: 3-Col | 2-Col | Chips
         Surface(
             shape = CircleShape,
-            color = scheme.surfaceContainerLow,
-            border = BorderStroke(0.8.dp, scheme.outlineVariant.copy(alpha = 0.35f))
+            color = scheme.background,
+            border = BorderStroke(1.dp, scheme.outlineVariant)
         ) {
             Row(
-                modifier = Modifier.padding(3.dp),
+                modifier = Modifier.padding(2.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                ControlPill(
-                    icon = Icons.Rounded.GridView,
-                    label = "Cards",
-                    active = !isChipsMode,
-                    onClick = onSelectCards
+                LayoutSwitchPill(
+                    label = "3-Col",
+                    active = layoutMode == "3col",
+                    onClick = { onSelectMode("3col") }
                 )
-                ControlPill(
-                    icon = Icons.Rounded.Label,
+                LayoutSwitchPill(
+                    label = "2-Col",
+                    active = layoutMode == "2col",
+                    onClick = { onSelectMode("2col") }
+                )
+                LayoutSwitchPill(
                     label = "Chips",
-                    active = isChipsMode,
-                    onClick = onSelectChips
+                    active = layoutMode == "chips",
+                    onClick = { onSelectMode("chips") }
                 )
             }
         }
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
+        // Ask AI Quick Composer Toggle Pill
+        Surface(
+            shape = CircleShape,
+            color = if (composerVisible) scheme.primary else scheme.surfaceContainerHighest,
+            border = BorderStroke(1.dp, if (composerVisible) scheme.primary else scheme.outline),
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(onClick = onToggleComposer)
         ) {
-            ControlPill(
-                icon = Icons.Rounded.Search,
-                label = "Search",
-                active = searchVisible,
-                bordered = true,
-                onClick = onToggleSearch
-            )
-            ControlPill(
-                icon = Icons.Rounded.ElectricBolt,
-                label = "Ask AI",
-                active = composerVisible,
-                bordered = true,
-                onClick = onToggleComposer
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ElectricBolt,
+                    contentDescription = "Ask AI",
+                    tint = if (composerVisible) scheme.onPrimary else scheme.primary,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = "Ask AI",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (composerVisible) scheme.onPrimary else scheme.primary,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ControlPill(
-    icon: ImageVector,
+private fun LayoutSwitchPill(
     label: String,
     active: Boolean,
-    bordered: Boolean = false,
     onClick: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
         shape = CircleShape,
-        color = if (active) scheme.primaryContainer else if (bordered) scheme.surfaceContainerLow else Color.Transparent,
-        border = if (bordered) {
-            BorderStroke(
-                0.8.dp,
-                if (active) scheme.primary.copy(alpha = 0.55f) else scheme.outlineVariant.copy(alpha = 0.35f)
-            )
-        } else null,
+        color = if (active) scheme.primary else Color.Transparent,
         modifier = Modifier
             .clip(CircleShape)
             .clickable(onClick = onClick)
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                modifier = Modifier.size(15.dp)
-            )
-            Text(
-                text = label,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-private fun serviceBorderColor(
-    isLoaded: Boolean,
-    isFrozen: Boolean,
-    fallback: Color
-): Color = when {
-    isFrozen -> FrozenBlue.copy(alpha = 0.7f)
-    isLoaded -> ActiveGreen.copy(alpha = 0.65f)
-    else -> fallback
-}
-
-private fun serviceDotColor(isLoaded: Boolean, isFrozen: Boolean): Color = when {
-    isFrozen -> FrozenBlue
-    isLoaded -> ActiveGreen
-    else -> ReadyDotGreen
-}
-
-@Composable
-private fun ServiceAvatar(service: AiService, size: Dp, fontSizeSp: Int) {
-    val initials = remember(service.name) {
-        val parts = service.name.trim().split(Regex("\\s+"))
-        if (parts.size >= 2) {
-            "${parts[0].first()}${parts[1].first()}".uppercase()
-        } else {
-            service.name.take(2).uppercase()
-        }
-    }
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(service.accentColor.copy(alpha = 0.22f)),
-        contentAlignment = Alignment.Center
-    ) {
         Text(
-            text = initials,
-            fontWeight = FontWeight.Bold,
-            fontSize = fontSizeSp.sp,
-            color = service.accentColor,
-            maxLines = 1
+            text = label,
+            fontSize = 10.5.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (active) scheme.onPrimary else scheme.onSurfaceVariant,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
         )
     }
 }
 
+@Composable
+private fun serviceContainerColor(isLoaded: Boolean, isFrozen: Boolean): Color = when {
+    isFrozen -> FrozenCardBg
+    isLoaded -> ActiveCardBg
+    else -> MaterialTheme.colorScheme.surfaceContainerLow
+}
+
+@Composable
+private fun serviceBorderColor(isLoaded: Boolean, isFrozen: Boolean): Color = when {
+    isFrozen -> FrozenBlue.copy(alpha = 0.6f)
+    isLoaded -> ReadyActiveGreen.copy(alpha = 0.6f)
+    else -> MaterialTheme.colorScheme.outlineVariant
+}
+
+private fun serviceDotColor(isFrozen: Boolean): Color =
+    if (isFrozen) FrozenBlue else ReadyActiveGreen
+
+private fun cleanDomain(url: String): String = try {
+    java.net.URI(url).host?.removePrefix("www.") ?: "ai"
+} catch (_: Exception) {
+    "ai"
+}
+
 /**
- * 2-column pill card matching prototype Image 4:
- * circular monogram avatar, title, status dot + domain, and favorite star.
+ * 3-Col vertical stadium pill matching prototype HTML default layout.
  */
 @Composable
-private fun ServiceColumnCard(
+private fun Service3ColPill(
     service: AiService,
     isLoaded: Boolean,
     isFrozen: Boolean,
@@ -440,41 +517,118 @@ private fun ServiceColumnCard(
     onToggleFavorite: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val borderColor = serviceBorderColor(isLoaded, isFrozen, scheme.outlineVariant.copy(alpha = 0.35f))
-    val dotColor = serviceDotColor(isLoaded, isFrozen)
-    val host = remember(service.url) {
-        try {
-            java.net.URI(service.url).host?.removePrefix("www.") ?: "AI"
-        } catch (_: Exception) {
-            "AI"
-        }
-    }
+    val host = remember(service.url) { cleanDomain(service.url) }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(34.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(28.dp),
-        color = scheme.surfaceContainerLow,
-        border = BorderStroke(if (isLoaded || isFrozen) 1.dp else 0.8.dp, borderColor),
-        tonalElevation = if (isLoaded) 2.dp else 0.dp
+        shape = RoundedCornerShape(34.dp),
+        color = serviceContainerColor(isLoaded, isFrozen),
+        border = BorderStroke(1.dp, serviceBorderColor(isLoaded, isFrozen))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            TonalMonogramAvatar(name = service.name, size = 32.dp, fontSizeSp = 11)
+
+            Spacer(Modifier.height(6.dp))
+
+            Text(
+                text = service.name,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 2.dp)
+            )
+
+            Spacer(Modifier.height(2.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            ) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(serviceDotColor(isFrozen))
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = host,
+                    fontSize = 9.sp,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleFavorite),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    contentDescription = "Favorite",
+                    tint = if (isFavorite) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 2-Col horizontal full-stadium pill matching prototype HTML 2-Col layout.
+ */
+@Composable
+private fun Service2ColPill(
+    service: AiService,
+    isLoaded: Boolean,
+    isFrozen: Boolean,
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val host = remember(service.url) { cleanDomain(service.url) }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        shape = CircleShape,
+        color = serviceContainerColor(isLoaded, isFrozen),
+        border = BorderStroke(1.dp, serviceBorderColor(isLoaded, isFrozen))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(start = 8.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ServiceAvatar(service = service, size = 34.dp, fontSizeSp = 12)
-
-            Spacer(Modifier.width(9.dp))
+            TonalMonogramAvatar(name = service.name, size = 32.dp, fontSizeSp = 11)
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = service.name,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     color = scheme.onSurface
@@ -485,28 +639,31 @@ private fun ServiceColumnCard(
                         Modifier
                             .size(6.dp)
                             .clip(CircleShape)
-                            .background(dotColor)
+                            .background(serviceDotColor(isFrozen))
                     )
-                    Spacer(Modifier.width(5.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         text = host,
-                        fontSize = 11.sp,
+                        fontSize = 9.5.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.8f)
+                        color = scheme.onSurfaceVariant
                     )
                 }
             }
 
-            IconButton(
-                onClick = onToggleFavorite,
-                modifier = Modifier.size(30.dp)
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleFavorite),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Rounded.Star else Icons.Rounded.StarBorder,
                     contentDescription = "Favorite",
-                    tint = if (isFavorite) scheme.primary else scheme.onSurfaceVariant.copy(alpha = 0.55f),
-                    modifier = Modifier.size(18.dp)
+                    tint = if (isFavorite) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp)
                 )
             }
         }
@@ -514,12 +671,11 @@ private fun ServiceColumnCard(
 }
 
 /**
- * Compact flowing pill chip matching prototype Image 1:
- * circular monogram avatar, service name, and active/frozen status dot.
+ * Compact flowing Mini Chip matching prototype HTML Chips layout.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ServiceCompactChip(
+private fun ServiceMiniChip(
     service: AiService,
     isLoaded: Boolean,
     isFrozen: Boolean,
@@ -528,14 +684,11 @@ private fun ServiceCompactChip(
     onLongClick: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val borderColor = serviceBorderColor(isLoaded, isFrozen, scheme.outlineVariant.copy(alpha = 0.35f))
-    val dotColor = serviceDotColor(isLoaded, isFrozen)
 
     Surface(
         shape = CircleShape,
-        color = scheme.surfaceContainerLow,
-        border = BorderStroke(if (isLoaded || isFrozen) 1.1.dp else 0.8.dp, borderColor),
-        tonalElevation = if (isLoaded) 2.dp else 0.dp,
+        color = serviceContainerColor(isLoaded, isFrozen),
+        border = BorderStroke(1.dp, serviceBorderColor(isLoaded, isFrozen)),
         modifier = Modifier
             .clip(CircleShape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -545,11 +698,11 @@ private fun ServiceCompactChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            ServiceAvatar(service = service, size = 26.dp, fontSizeSp = 11)
+            TonalMonogramAvatar(name = service.name, size = 24.dp, fontSizeSp = 10)
             Text(
                 text = service.name,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 color = scheme.onSurface
@@ -559,14 +712,14 @@ private fun ServiceCompactChip(
                     imageVector = Icons.Rounded.Star,
                     contentDescription = null,
                     tint = scheme.primary,
-                    modifier = Modifier.size(12.dp)
+                    modifier = Modifier.size(11.dp)
                 )
             }
             Box(
                 Modifier
                     .size(6.dp)
                     .clip(CircleShape)
-                    .background(dotColor)
+                    .background(serviceDotColor(isFrozen))
             )
         }
     }
@@ -590,7 +743,7 @@ private fun PromptComposer(
             .frostedBorder(RoundedCornerShape(24.dp)),
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 2.dp
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(modifier = Modifier.padding(start = 6.dp, end = 10.dp, top = 6.dp, bottom = 10.dp)) {
             OutlinedTextField(
@@ -626,20 +779,7 @@ private fun PromptComposer(
                             )
                         },
                         leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(18.dp)
-                                    .clip(CircleShape)
-                                    .background(target.accentColor.copy(alpha = 0.25f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    target.name.take(1).uppercase(),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = target.accentColor
-                                )
-                            }
+                            TonalMonogramAvatar(name = target.name, size = 18.dp, fontSizeSp = 8)
                         },
                         trailingIcon = {
                             Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))

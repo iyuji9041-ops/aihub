@@ -432,9 +432,9 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         val themeOptions = listOf(
+                            "claude" to "Zaswix Warm Pill",
                             "amoled" to "AMOLED Pitch Black",
                             "obsidian" to "Obsidian Deep",
-                            "claude" to "Claude Warm Matte",
                             "chatgpt" to "ChatGPT Carbon Frosted",
                             "emerald" to "Cyber Emerald",
                             "dark" to "Material Dark",
@@ -496,15 +496,21 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         val homeLayoutOptions = listOf(
-                            "cards" to "2-Column Cards",
-                            "chips" to "Compact Chips"
+                            "3col" to "3-Col Pills",
+                            "2col" to "2-Col Pills",
+                            "chips" to "Mini Chips"
                         )
+                        val normalizedHomeLayout = when {
+                            homeLayoutMode.equals("chips", ignoreCase = true) -> "chips"
+                            homeLayoutMode.equals("2col", ignoreCase = true) || homeLayoutMode.equals("cards", ignoreCase = true) -> "2col"
+                            else -> "3col"
+                        }
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             homeLayoutOptions.forEach { (key, label) ->
-                                val isSelected = homeLayoutMode == key
+                                val isSelected = normalizedHomeLayout == key
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = { homeLayoutMode = key },

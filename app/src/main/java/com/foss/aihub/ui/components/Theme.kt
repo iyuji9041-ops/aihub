@@ -61,21 +61,24 @@ val ObsidianColorScheme = darkColorScheme(
 )
 
 val ClaudeColorScheme = darkColorScheme(
-    background = Color(0xFF191816),
-    surface = Color(0xFF191816),
-    surfaceContainer = Color(0xFF24221F),
-    surfaceContainerHigh = Color(0xFF2C2925),
-    surfaceContainerHighest = Color(0xFF37332E),
-    surfaceContainerLow = Color(0xFF1E1C1A),
-    onBackground = Color(0xFFECE5DD),
-    onSurface = Color(0xFFECE5DD),
-    onSurfaceVariant = Color(0xFFABA196),
-    outline = Color(0xFF4A443D),
-    outlineVariant = Color(0xFF332E29),
-    primary = Color(0xFFE5A97C),
-    onPrimary = Color(0xFF462105),
-    primaryContainer = Color(0xFF62320E),
-    onPrimaryContainer = Color(0xFFFFDBC8)
+    background = Color(0xFF14100F),
+    surface = Color(0xFF14100F),
+    surfaceContainerLowest = Color(0xFF14100F),
+    surfaceContainerLow = Color(0xFF211A18),
+    surfaceContainer = Color(0xFF211917),
+    surfaceContainerHigh = Color(0xFF261E1C),
+    surfaceContainerHighest = Color(0xFF2B221F),
+    onBackground = Color(0xFFF5ECE9),
+    onSurface = Color(0xFFF5ECE9),
+    onSurfaceVariant = Color(0xFFA89892),
+    outline = Color(0xFF493A35),
+    outlineVariant = Color(0xFF3B2F2B),
+    primary = Color(0xFFF2B89D),
+    onPrimary = Color(0xFF2A1610),
+    primaryContainer = Color(0xFF332824),
+    onPrimaryContainer = Color(0xFFF2B89D),
+    secondaryContainer = Color(0xFF332723),
+    onSecondaryContainer = Color(0xFFF5ECE9)
 )
 
 val ChatGptColorScheme = darkColorScheme(

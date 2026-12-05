@@ -22,11 +22,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.VideocamOff
@@ -34,6 +38,7 @@ import androidx.compose.material.icons.outlined.VolumeOff
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ElectricBolt
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
@@ -49,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,10 +62,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -76,13 +87,13 @@ enum class DockOrientation {
     }
 }
 
-private val FrostBlue = Color(0xFF9DD2FF)
-private val VaultGreen = Color(0xFF75F98A)
+private val FrostBlue = Color(0xFF7AB8F5)
+private val VaultGreen = Color(0xFF7CC488)
 
 /**
- * Floating pill navigation dock supporting both Vertical Right (edge overlay) and
- * Horizontal Bottom (Scaffold bottomBar) orientations, with a 1-icon Media Guard
- * pop-out for per-site Audio & Video blocking.
+ * Floating pill navigation dock supporting both Vertical Right (edge overlay matching the
+ * prototype capsule rail) and Horizontal Bottom (Scaffold bottomBar) orientations, with a
+ * 1-icon Media Guard pop-out for per-site Audio & Video blocking and a floating search pill.
  */
 @Composable
 fun PillDock(
@@ -104,7 +115,11 @@ fun PillDock(
     onToggleAudio: () -> Unit,
     onToggleVideo: () -> Unit,
     onMore: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    searchOpen: Boolean = false,
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {},
+    onCloseSearch: () -> Unit = {}
 ) {
     var mediaMenuOpen by remember { mutableStateOf(false) }
 
@@ -116,7 +131,14 @@ fun PillDock(
             isAudioAllowed = isAudioAllowed,
             isVideoAllowed = isVideoAllowed,
             mediaMenuOpen = mediaMenuOpen,
-            onToggleMediaMenu = { mediaMenuOpen = !mediaMenuOpen },
+            onToggleMediaMenu = {
+                if (!mediaMenuOpen && searchOpen) onCloseSearch()
+                mediaMenuOpen = !mediaMenuOpen
+            },
+            searchOpen = searchOpen,
+            searchQuery = searchQuery,
+            onSearchQueryChange = onSearchQueryChange,
+            onCloseSearch = onCloseSearch,
             collapsed = collapsed,
             onCollapsedChange = {
                 if (it) mediaMenuOpen = false
@@ -171,6 +193,10 @@ private fun VerticalPillDock(
     isVideoAllowed: Boolean,
     mediaMenuOpen: Boolean,
     onToggleMediaMenu: () -> Unit,
+    searchOpen: Boolean,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    onCloseSearch: () -> Unit,
     collapsed: Boolean,
     onCollapsedChange: (Boolean) -> Unit,
     onAdd: () -> Unit,
@@ -191,19 +217,18 @@ private fun VerticalPillDock(
     Box(
         modifier = modifier
             .navigationBarsPadding()
-            .padding(end = 10.dp, bottom = 14.dp),
+            .padding(end = 11.dp, bottom = 14.dp),
         contentAlignment = Alignment.BottomEnd
     ) {
         if (isCollapsed) {
             Surface(
                 shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp, topEnd = 10.dp, bottomEnd = 10.dp),
-                color = scheme.surfaceContainerHigh.copy(alpha = 0.94f),
-                tonalElevation = 4.dp,
-                shadowElevation = 6.dp,
+                color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                border = BorderStroke(1.dp, scheme.outlineVariant),
+                shadowElevation = 8.dp,
                 modifier = Modifier
                     .width(26.dp)
                     .height(64.dp)
-                    .frostedBorder(RoundedCornerShape(20.dp))
                     .clip(RoundedCornerShape(20.dp))
                     .clickable { onCollapsedChange(false) }
                     .pointerInput(Unit) {
@@ -225,32 +250,47 @@ private fun VerticalPillDock(
                 }
             }
         } else {
-            Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // Side pop-out pill for Audio & Video blocking (positioned beside Media Guard icon)
+            Box(contentAlignment = Alignment.BottomEnd) {
+                // Expandable Floating Horizontal Search Pill beside Search button (top=48.dp from rail top)
+                AnimatedVisibility(
+                    visible = searchOpen,
+                    enter = fadeIn() + scaleIn(initialScale = 0.9f),
+                    exit = fadeOut() + scaleOut(targetScale = 0.9f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 48.dp, end = 58.dp)
+                ) {
+                    FloatingSearchPill(
+                        query = searchQuery,
+                        onQueryChange = onSearchQueryChange,
+                        onClose = onCloseSearch
+                    )
+                }
+
+                // Side pop-out pill for Audio & Video blocking beside Media Guard button
                 AnimatedVisibility(
                     visible = mediaMenuOpen,
                     enter = fadeIn() + scaleIn(initialScale = 0.88f),
-                    exit = fadeOut() + scaleOut(targetScale = 0.88f)
+                    exit = fadeOut() + scaleOut(targetScale = 0.88f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(bottom = 48.dp, end = 58.dp)
                 ) {
                     MediaGuardPopout(
                         isAudioAllowed = isAudioAllowed,
                         isVideoAllowed = isVideoAllowed,
                         onToggleAudio = onToggleAudio,
-                        onToggleVideo = onToggleVideo,
-                        modifier = Modifier.padding(bottom = 52.dp)
+                        onToggleVideo = onToggleVideo
                     )
                 }
 
+                // Vertical Floating Pill Rail (48.dp width matching prototype)
                 Surface(
                     shape = CircleShape,
                     color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                    tonalElevation = 6.dp,
-                    shadowElevation = 10.dp,
+                    border = BorderStroke(1.dp, scheme.outlineVariant),
+                    shadowElevation = 12.dp,
                     modifier = Modifier
-                        .frostedBorder(CircleShape)
                         .pointerInput(selected) {
                             var total = 0f
                             detectHorizontalDragGestures(
@@ -264,15 +304,15 @@ private fun VerticalPillDock(
                         }
                 ) {
                     Column(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        // 1. Add (+) button
+                        // 1. Add Custom AI (+)
                         VerticalDockCircleButton(
                             icon = Icons.Rounded.Add,
-                            contentDescription = "Add AI",
-                            containerColor = scheme.primary.copy(alpha = 0.16f),
+                            contentDescription = "Add Custom AI",
+                            containerColor = scheme.primaryContainer,
                             iconTint = scheme.primary,
                             onClick = onAdd
                         )
@@ -281,26 +321,26 @@ private fun VerticalPillDock(
                         VerticalDockCircleButton(
                             icon = Icons.Rounded.Search,
                             contentDescription = "Search AI",
-                            containerColor = Color.Transparent,
-                            iconTint = scheme.onSurfaceVariant,
+                            containerColor = if (searchOpen) scheme.primary else Color.Transparent,
+                            iconTint = if (searchOpen) scheme.onPrimary else scheme.onSurface,
                             onClick = onSearch
                         )
 
-                        // Subtle divider
+                        // Subtle horizontal divider
                         Box(
                             modifier = Modifier
-                                .padding(vertical = 2.dp)
+                                .padding(vertical = 1.dp)
                                 .width(24.dp)
                                 .height(1.dp)
-                                .background(scheme.outlineVariant.copy(alpha = 0.5f))
+                                .background(scheme.outlineVariant)
                         )
 
                         // 3. Home (🏠)
                         VerticalDockCircleButton(
                             icon = Icons.Rounded.Home,
                             contentDescription = "Home",
-                            containerColor = if (selected == DockTab.HOME) scheme.surfaceContainerHighest else Color.Transparent,
-                            iconTint = if (selected == DockTab.HOME) scheme.onSurface else scheme.onSurfaceVariant,
+                            containerColor = if (selected == DockTab.HOME) scheme.primary else Color.Transparent,
+                            iconTint = if (selected == DockTab.HOME) scheme.onPrimary else scheme.onSurface,
                             onClick = onHome
                         )
 
@@ -308,8 +348,8 @@ private fun VerticalPillDock(
                         VerticalDockCircleButton(
                             icon = Icons.Rounded.AcUnit,
                             contentDescription = if (isFrozen) "Frozen" else "Freeze",
-                            containerColor = if (isFrozen) FrostBlue.copy(alpha = 0.14f) else Color.Transparent,
-                            iconTint = if (isFrozen) FrostBlue else FrostBlue.copy(alpha = 0.85f),
+                            containerColor = if (isFrozen) Color(0xFF1B2B3A) else Color.Transparent,
+                            iconTint = FrostBlue,
                             onClick = onFreeze,
                             onLongClick = onFreezeLongPress
                         )
@@ -323,52 +363,140 @@ private fun VerticalPillDock(
                             onClick = onVault
                         )
 
-                        // 6. Media Guard (1 icon + side pop-out for Audio & Video)
+                        // 6. Media Guard (1 icon + left pop-out for Audio & Video blocking)
                         VerticalDockCircleButton(
                             icon = mediaGuardIcon(isAudioAllowed, isVideoAllowed),
                             contentDescription = "Audio & Video Blocker",
                             containerColor = if (mediaMenuOpen || isAudioAllowed || isVideoAllowed) {
-                                scheme.primary.copy(alpha = 0.16f)
+                                scheme.primaryContainer
                             } else {
                                 Color.Transparent
                             },
-                            iconTint = if (isAudioAllowed || isVideoAllowed) scheme.primary else scheme.onSurfaceVariant,
+                            iconTint = if (mediaMenuOpen || isAudioAllowed || isVideoAllowed) scheme.primary else scheme.onSurfaceVariant,
                             onClick = onToggleMediaMenu
                         )
 
-                        // 7. Tools / Grid (⊞) — tap opens ToolsSheet, long-press opens Active Tabs
-                        Surface(
-                            shape = CircleShape,
-                            color = scheme.primary,
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(CircleShape)
-                                .combinedClickable(onClick = onMore, onLongClick = onTabs)
+                        // 7. Active Tabs Grid (⊞ with live count badge) — tap opens Active Tabs, long-press opens Tools
+                        Box(
+                            modifier = Modifier.size(38.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                BadgedBox(
-                                    badge = {
-                                        if (tabCount > 0 && selected == DockTab.TABS) {
-                                            Badge(
-                                                containerColor = scheme.surface,
-                                                contentColor = scheme.primary
-                                            ) {
-                                                Text(tabCount.toString(), fontSize = 8.sp)
-                                            }
-                                        }
-                                    }
-                                ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = if (selected == DockTab.TABS) scheme.primary else Color.Transparent,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .combinedClickable(onClick = onTabs, onLongClick = onMore)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.GridView,
-                                        contentDescription = "Tools & Tabs",
-                                        tint = scheme.onPrimary,
-                                        modifier = Modifier.size(21.dp)
+                                        contentDescription = "Active AI Tabs",
+                                        tint = if (selected == DockTab.TABS) scheme.onPrimary else scheme.onSurfaceVariant,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                            if (tabCount > 0) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (selected == DockTab.TABS) scheme.surface else scheme.primary,
+                                    border = BorderStroke(1.dp, scheme.outlineVariant),
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 2.dp, y = (-2).dp)
+                                ) {
+                                    Text(
+                                        text = tabCount.toString(),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected == DockTab.TABS) scheme.primary else scheme.onPrimary,
+                                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 0.5.dp)
                                     )
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingSearchPill(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
+    Surface(
+        shape = CircleShape,
+        color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
+        border = BorderStroke(1.dp, scheme.outlineVariant),
+        shadowElevation = 10.dp,
+        modifier = Modifier
+            .width(240.dp)
+            .height(42.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Box(
+                modifier = Modifier.weight(1f),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Search AI tools...",
+                        fontSize = 12.5.sp,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = scheme.onSurface,
+                        fontSize = 12.5.sp
+                    ),
+                    cursorBrush = SolidColor(scheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onClose() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onClose),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close search",
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                )
             }
         }
     }
@@ -396,6 +524,7 @@ private fun HorizontalPillDock(
     modifier: Modifier = Modifier
 ) {
     val isCollapsed = collapsed && selected != DockTab.HOME
+    val scheme = MaterialTheme.colorScheme
 
     Box(
         modifier = modifier
@@ -407,7 +536,8 @@ private fun HorizontalPillDock(
         if (isCollapsed) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = scheme.surfaceContainerHigh,
+                border = BorderStroke(1.dp, scheme.outlineVariant),
                 tonalElevation = 3.dp,
                 shadowElevation = 3.dp,
                 modifier = Modifier
@@ -429,7 +559,7 @@ private fun HorizontalPillDock(
                         imageVector = Icons.Rounded.KeyboardArrowUp,
                         contentDescription = "Show dock",
                         modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = scheme.onSurfaceVariant
                     )
                 }
             }
@@ -453,11 +583,10 @@ private fun HorizontalPillDock(
 
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                    tonalElevation = 6.dp,
+                    color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                    border = BorderStroke(1.dp, scheme.outlineVariant),
                     shadowElevation = 8.dp,
                     modifier = Modifier
-                        .frostedBorder(CircleShape)
                         .pointerInput(selected) {
                             var total = 0f
                             detectVerticalDragGestures(
@@ -491,7 +620,7 @@ private fun HorizontalPillDock(
                             icon = Icons.Rounded.AcUnit,
                             label = if (isFrozen) "Frozen" else "Freeze",
                             selected = false,
-                            tint = if (isFrozen) FrostBlue else null,
+                            tint = FrostBlue,
                             onClick = onFreeze,
                             onLongClick = onFreezeLongPress
                         )
@@ -499,19 +628,19 @@ private fun HorizontalPillDock(
                             icon = Icons.Rounded.ElectricBolt,
                             label = "Vault",
                             selected = false,
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = VaultGreen,
                             onClick = onVault
                         )
                         DockItem(
                             icon = mediaGuardIcon(isAudioAllowed, isVideoAllowed),
                             label = "Media",
                             selected = mediaMenuOpen,
-                            tint = if (isAudioAllowed || isVideoAllowed) MaterialTheme.colorScheme.primary else null,
+                            tint = if (isAudioAllowed || isVideoAllowed) scheme.primary else null,
                             onClick = onToggleMediaMenu
                         )
                         DockItem(
                             icon = Icons.Rounded.MoreHoriz,
-                            label = "More",
+                            label = "Tools",
                             selected = false,
                             onClick = onMore
                         )
@@ -538,10 +667,10 @@ private fun MediaGuardPopout(
 ) {
     val scheme = MaterialTheme.colorScheme
     Surface(
-        modifier = modifier.frostedBorder(CircleShape),
+        modifier = modifier,
         shape = CircleShape,
         color = scheme.surfaceContainerHigh.copy(alpha = 0.98f),
-        tonalElevation = 8.dp,
+        border = BorderStroke(1.dp, scheme.outlineVariant),
         shadowElevation = 10.dp
     ) {
         Row(
@@ -573,14 +702,14 @@ private fun MediaPopoutPill(
     onClick: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val container = if (allowed) scheme.primaryContainer else scheme.surfaceContainerHighest
-    val content = if (allowed) scheme.onPrimaryContainer else scheme.onSurfaceVariant
-    val border = if (allowed) scheme.primary.copy(alpha = 0.5f) else scheme.outlineVariant.copy(alpha = 0.35f)
+    val container = if (allowed) scheme.primary else scheme.surfaceContainerHighest
+    val content = if (allowed) scheme.onPrimary else scheme.onSurfaceVariant
+    val border = if (allowed) scheme.primary else scheme.outline
 
     Surface(
         shape = CircleShape,
         color = container,
-        border = BorderStroke(0.8.dp, border),
+        border = BorderStroke(1.dp, border),
         modifier = Modifier
             .clip(CircleShape)
             .clickable(onClick = onClick)
@@ -594,7 +723,7 @@ private fun MediaPopoutPill(
                 imageVector = icon,
                 contentDescription = label,
                 tint = content,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(17.dp)
             )
             Text(
                 text = label,
@@ -621,7 +750,7 @@ private fun VerticalDockCircleButton(
         shape = CircleShape,
         color = containerColor,
         modifier = Modifier
-            .size(40.dp)
+            .size(38.dp)
             .clip(CircleShape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
@@ -630,7 +759,7 @@ private fun VerticalDockCircleButton(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 tint = iconTint,
-                modifier = Modifier.size(21.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
     }
@@ -650,7 +779,7 @@ private fun DockItem(
 ) {
     val scheme = MaterialTheme.colorScheme
     val contentColor = when {
-        selected -> scheme.onPrimaryContainer
+        selected -> scheme.onPrimary
         tint != null -> tint
         else -> scheme.onSurfaceVariant
     }
@@ -658,7 +787,7 @@ private fun DockItem(
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(if (selected) scheme.primaryContainer else Color.Transparent)
+            .background(if (selected) scheme.primary else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .animateContentSize(animationSpec = spring(stiffness = 600f))
             .padding(horizontal = if (selected) 14.dp else 11.dp, vertical = 10.dp),
@@ -667,8 +796,11 @@ private fun DockItem(
         BadgedBox(
             badge = {
                 if (badge != null) {
-                    Badge(containerColor = scheme.primary, contentColor = scheme.onPrimary) {
-                        Text(badge, fontSize = 9.sp)
+                    Badge(
+                        containerColor = if (selected) scheme.surface else scheme.primary,
+                        contentColor = if (selected) scheme.primary else scheme.onPrimary
+                    ) {
+                        Text(badge, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -677,7 +809,7 @@ private fun DockItem(
                 imageVector = icon,
                 contentDescription = label,
                 tint = contentColor,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(21.dp)
             )
         }
         if (selected) {

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Info
@@ -49,8 +50,6 @@ import androidx.compose.ui.platform.LocalDensity
 import com.foss.aihub.ui.components.DockOrientation
 import com.foss.aihub.ui.components.DockTab
 import com.foss.aihub.ui.components.PillDock
-import com.foss.aihub.ui.screens.dialogs.ToolAction
-import com.foss.aihub.ui.screens.dialogs.ToolsSheet
 import com.foss.aihub.utils.injectPromptWhenReady
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -106,6 +105,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.foss.aihub.MainActivity
 import com.foss.aihub.R
 import com.foss.aihub.models.AiService
+import com.foss.aihub.models.CustomAiService
 import com.foss.aihub.models.JsDialog
 import com.foss.aihub.models.LinkData
 import com.foss.aihub.models.ServiceUiState
@@ -117,7 +117,10 @@ import com.foss.aihub.ui.components.BroadcastBar
 import com.foss.aihub.ui.components.DrawerContent
 import com.foss.aihub.ui.components.ErrorOverlay
 import com.foss.aihub.ui.components.ErrorType
+import com.foss.aihub.ui.screens.dialogs.AddCustomAiDialog
 import com.foss.aihub.ui.screens.dialogs.AppUpdateDialog
+import com.foss.aihub.ui.screens.dialogs.ToolAction
+import com.foss.aihub.ui.screens.dialogs.ToolsSheet
 import com.foss.aihub.ui.screens.dialogs.JsDialogHandler
 import com.foss.aihub.ui.screens.dialogs.LinkOptionsDialog
 import com.foss.aihub.ui.screens.dialogs.PromptVaultSheet
@@ -283,11 +286,14 @@ fun AiHubApp(
     // Pill dock + tools sheet
     var showToolsSheet by remember { mutableStateOf(false) }
     var showActiveTabsDialog by remember { mutableStateOf(false) }
+    var showQuickAddAiDialog by remember { mutableStateOf(false) }
     var dockCollapsed by remember { mutableStateOf(false) }
 
     // Home composer & search state (hoisted so the Prompt Vault and Dock search can control them)
     var homeDraft by remember { mutableStateOf("") }
     var homeTarget by remember { mutableStateOf(selectedService) }
+    var homeSearchQuery by remember { mutableStateOf("") }
+    var dockSearchOpen by remember { mutableStateOf(false) }
     var homeSearchVisible by remember { mutableStateOf(false) }
     var homeComposerVisible by remember { mutableStateOf(false) }
 
@@ -990,18 +996,82 @@ fun AiHubApp(
             selectedService.name in frozenServices
         }
         val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-        val showPillDock = !isImmersiveMode && !imeVisible && !showBroadcastBar
+        val keepDockForSearch = dockOrientation == DockOrientation.VERTICAL && dockSearchOpen && showHomeDashboard
+        val showPillDock = !isImmersiveMode && !showBroadcastBar && (!imeVisible || keepDockForSearch)
         val dockSearchAction: () -> Unit = {
-            if (!showHomeDashboard) {
-                showHomeDashboard = true
-                homeSearchVisible = true
+            if (dockOrientation == DockOrientation.VERTICAL) {
+                if (!showHomeDashboard) {
+                    showHomeDashboard = true
+                    dockSearchOpen = true
+                } else {
+                    dockSearchOpen = !dockSearchOpen
+                    if (!dockSearchOpen) homeSearchQuery = ""
+                }
             } else {
-                homeSearchVisible = !homeSearchVisible
+                if (!showHomeDashboard) {
+                    showHomeDashboard = true
+                    homeSearchVisible = true
+                } else {
+                    homeSearchVisible = !homeSearchVisible
+                    if (!homeSearchVisible) homeSearchQuery = ""
+                }
             }
         }
         val dockHomeAction: () -> Unit = {
+            dockSearchOpen = false
             if (!showHomeDashboard || webViews.containsKey(selectedService.name)) {
                 showHomeDashboard = !showHomeDashboard
+            }
+        }
+        val clearCurrentSiteData: () -> Unit = {
+            val serviceId = selectedService.name
+            val webView = webViews[serviceId]
+            if (webView != null) {
+                val currentUrl = webView.url ?: selectedService.url
+                val domain = try {
+                    currentUrl.toUri().host ?: ""
+                } catch (_: Exception) {
+                    ""
+                }
+                val cookieManager = CookieManager.getInstance()
+                val cookies = cookieManager.getCookie(currentUrl)
+                if (cookies != null) {
+                    val cookieNames = cookies.split(";").mapNotNull { cookie ->
+                        cookie.trim().split("=").firstOrNull()?.trim()
+                    }
+                    for (name in cookieNames) {
+                        cookieManager.setCookie(
+                            currentUrl,
+                            "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"
+                        )
+                        cookieManager.setCookie(
+                            currentUrl,
+                            "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; Domain=$domain"
+                        )
+                    }
+                    cookieManager.flush()
+                }
+                webView.evaluateJavascript(
+                    "try { localStorage.clear(); sessionStorage.clear(); } catch(e) {}",
+                    null
+                )
+                webView.clearCache(true)
+                webView.clearFormData()
+                webView.clearHistory()
+                updateServiceState(serviceId) { state ->
+                    state.copy(
+                        webViewState = WebViewState.LOADING,
+                        isLoading = true,
+                        error = null,
+                        progress = 0
+                    )
+                }
+                webView.loadUrl(selectedService.url)
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.msg_site_data_cleared, selectedService.name),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
 
@@ -1111,62 +1181,7 @@ fun AiHubApp(
                         freezeAllBackgroundServices()
                         context.finishAndRemoveTask()
                     },
-                    onClearSiteData = {
-                        val serviceId = selectedService.name
-                        val webView = webViews[serviceId]
-                        if (webView != null) {
-                            val currentUrl = webView.url ?: selectedService.url
-                            val domain = try {
-                                currentUrl.toUri().host ?: ""
-                            } catch (_: Exception) {
-                                ""
-                            }
-
-                            val cookieManager = CookieManager.getInstance()
-                            val cookies = cookieManager.getCookie(currentUrl)
-                            if (cookies != null) {
-                                val cookieNames = cookies.split(";").mapNotNull { cookie ->
-                                    cookie.trim().split("=").firstOrNull()?.trim()
-                                }
-                                for (name in cookieNames) {
-                                    cookieManager.setCookie(
-                                        currentUrl,
-                                        "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"
-                                    )
-                                    cookieManager.setCookie(
-                                        currentUrl,
-                                        "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; Domain=$domain"
-                                    )
-                                }
-                                cookieManager.flush()
-                            }
-
-                            webView.evaluateJavascript(
-                                "try { localStorage.clear(); sessionStorage.clear(); } catch(e) {}",
-                                null
-                            )
-
-                            webView.clearCache(true)
-                            webView.clearFormData()
-                            webView.clearHistory()
-
-                            updateServiceState(serviceId) { state ->
-                                state.copy(
-                                    webViewState = WebViewState.LOADING,
-                                    isLoading = true,
-                                    error = null,
-                                    progress = 0
-                                )
-                            }
-                            webView.loadUrl(selectedService.url)
-
-                            Toast.makeText(
-                                context, context.getString(
-                                    R.string.msg_site_data_cleared, selectedService.name
-                                ), Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    },
+                    onClearSiteData = clearCurrentSiteData,
                     onSettingsClick = { showSettingsScreen = true },
                     onAboutClick = { showAbout = true },
                     isLoading = currentState.isLoading && !hasCurrentError,
@@ -1174,7 +1189,8 @@ fun AiHubApp(
                     loadingColor = selectedService.accentColor,
                     dockMode = true,
                     externalServicesDialog = showActiveTabsDialog,
-                    onExternalServicesDialogDismiss = { showActiveTabsDialog = false }
+                    onExternalServicesDialogDismiss = { showActiveTabsDialog = false },
+                    onToolsClick = { showToolsSheet = true }
                 )
             },
             bottomBar = {
@@ -1188,7 +1204,7 @@ fun AiHubApp(
                         isVideoAllowed = isCurrentVideoAllowed,
                         collapsed = dockCollapsed,
                         onCollapsedChange = { dockCollapsed = it },
-                        onAdd = { showRequestNewAiScreen = true },
+                        onAdd = { showQuickAddAiDialog = true },
                         onSearch = dockSearchAction,
                         onHome = dockHomeAction,
                         onTabs = { showActiveTabsDialog = true },
@@ -1227,17 +1243,21 @@ fun AiHubApp(
                         targetService = homeTarget,
                         draft = homeDraft,
                         layoutMode = settings.homeLayoutMode,
+                        searchQuery = homeSearchQuery,
                         searchVisible = homeSearchVisible,
                         composerVisible = homeComposerVisible,
+                        hasVerticalDock = dockOrientation == DockOrientation.VERTICAL && showPillDock && !dockCollapsed,
                         onLayoutModeChange = { mode ->
                             settingsManager.updateSettings { it.homeLayoutMode = mode }
                         },
+                        onSearchQueryChange = { homeSearchQuery = it },
                         onSearchVisibleChange = { homeSearchVisible = it },
                         onComposerVisibleChange = { homeComposerVisible = it },
                         onDraftChange = { homeDraft = it },
                         onTargetChange = { homeTarget = it },
                         onServiceSelected = { service ->
                             // wake it first: a frozen tab would otherwise open behind the freeze banner
+                            dockSearchOpen = false
                             resumeService(service.name)
                             selectedService = service
                             showHomeDashboard = false
@@ -1460,16 +1480,32 @@ fun AiHubApp(
                         isVideoAllowed = isCurrentVideoAllowed,
                         collapsed = dockCollapsed,
                         onCollapsedChange = { dockCollapsed = it },
-                        onAdd = { showRequestNewAiScreen = true },
+                        onAdd = {
+                            dockSearchOpen = false
+                            showQuickAddAiDialog = true
+                        },
                         onSearch = dockSearchAction,
                         onHome = dockHomeAction,
-                        onTabs = { showActiveTabsDialog = true },
+                        onTabs = {
+                            dockSearchOpen = false
+                            showActiveTabsDialog = true
+                        },
                         onFreeze = handleDockFreeze,
                         onFreezeLongPress = { toggleFreezeMode() },
-                        onVault = { showPromptVault = true },
+                        onVault = {
+                            dockSearchOpen = false
+                            showPromptVault = true
+                        },
                         onToggleAudio = toggleCurrentAudio,
                         onToggleVideo = toggleCurrentVideo,
                         onMore = { showToolsSheet = true },
+                        searchOpen = dockSearchOpen && showHomeDashboard,
+                        searchQuery = homeSearchQuery,
+                        onSearchQueryChange = { homeSearchQuery = it },
+                        onCloseSearch = {
+                            dockSearchOpen = false
+                            homeSearchQuery = ""
+                        },
                         modifier = Modifier.align(Alignment.BottomEnd)
                     )
                 }
@@ -1821,6 +1857,25 @@ fun AiHubApp(
         )
     }
 
+    if (showQuickAddAiDialog) {
+        AddCustomAiDialog(
+            existingNames = aiServices.map { it.name }.toSet(),
+            onAdd = { name, normalizedUrl ->
+                settingsManager.addCustomService(
+                    CustomAiService(name = name, url = normalizedUrl, category = "Custom")
+                )
+                scope.launch {
+                    val updated = loadServices(context)
+                    onServicesUpdated(updated)
+                    Toast.makeText(context, "Added $name pill", Toast.LENGTH_SHORT).show()
+                }
+                showQuickAddAiDialog = false
+            },
+            onOpenFullManager = { showRequestNewAiScreen = true },
+            onDismiss = { showQuickAddAiDialog = false }
+        )
+    }
+
     if (showToolsSheet) {
         val isVerticalDock = DockOrientation.fromSetting(settings.dockOrientation) == DockOrientation.VERTICAL
         ToolsSheet(
@@ -1879,6 +1934,10 @@ fun AiHubApp(
                     if (settings.freezeMode == "light") "Freeze: Light" else "Freeze: Deep",
                     settings.freezeMode != "light"
                 ) { toggleFreezeMode() },
+                ToolAction(Icons.Rounded.Delete, "Clear site data") {
+                    showToolsSheet = false
+                    clearCurrentSiteData()
+                },
                 ToolAction(Icons.Rounded.Settings, "Settings") {
                     showToolsSheet = false
                     showSettingsScreen = true
