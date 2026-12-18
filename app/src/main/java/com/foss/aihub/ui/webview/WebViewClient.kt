@@ -13,8 +13,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.foss.aihub.MainActivity
 import com.foss.aihub.models.AiService
-import com.foss.aihub.utils.USER_AGENT_FIREFOX_ANDROID
-import com.foss.aihub.utils.getCleanUserAgent
 import com.foss.aihub.utils.readAssetsFile
 import java.io.ByteArrayInputStream
 
@@ -28,6 +26,7 @@ class CustomWebViewClient(
     private val shareInterface: ShareInterface? = null
 ) : WebViewClient() {
     private var hasErrorOccurred = false
+    private val retriedGoogleAuthUrls = HashSet<String>()
 
     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
         super.onPageStarted(view, url, favicon)
@@ -37,21 +36,25 @@ class CustomWebViewClient(
         hasErrorOccurred = false
         onLoadingStateChange(true)
         onProgressUpdate(0)
-        if (url?.contains("accounts.google.com") == true) {
-            view?.settings?.userAgentString = USER_AGENT_FIREFOX_ANDROID
-        } else if (url != null) {
-            view?.settings?.userAgentString = getCleanUserAgent(context, context.settingsManager.settingsFlow.value.desktopView)
+        val isDesktop = context.settingsManager.settingsFlow.value.desktopView
+        if (view != null && url != null) {
+            if (retryWithGoogleAuthUserAgentIfNeeded(view, url, isDesktop, retriedGoogleAuthUrls)) {
+                return
+            }
+            applyUserAgentForUrl(view, url, isDesktop)
         }
-        injectMediaGuard(view)
+        if (!isAuthOrChallengeUrl(url)) {
+            injectMediaGuard(view)
+        }
         Log.d("AI_HUB", "Page started: ${service.name} - $url")
     }
 
     private fun isAuthOrChallengeUrl(url: String?): Boolean {
+        if (isGoogleAuthUrl(url)) return true
         if (url.isNullOrBlank()) return false
         val uri = try { Uri.parse(url) } catch (_: Exception) { return false }
         val host = uri.host?.lowercase() ?: return false
         val authChallengeDomains = listOf(
-            "accounts.google.com",
             "challenges.cloudflare.com",
             "auth0.com",
             "accounts.x.ai"
@@ -135,12 +138,23 @@ class CustomWebViewClient(
         // Ignoring server error
         if (errorResponse?.statusCode in 500..599) return
         if (request?.isForMainFrame == true) {
-            if (request.url?.toString() == "about:blank") return
+            val reqUrl = request.url?.toString()
+            if (reqUrl == "about:blank") return
+            val statusCode = errorResponse?.statusCode ?: return
+            if (statusCode == 403 &&
+                reqUrl != null &&
+                view != null &&
+                isGoogleAuthUrl(reqUrl) &&
+                retriedGoogleAuthUrls.add(reqUrl)
+            ) {
+                applyUserAgentForUrl(view, reqUrl, context.settingsManager.settingsFlow.value.desktopView)
+                view.post { view.loadUrl(reqUrl) }
+                return
+            }
             hasErrorOccurred = true
             onProgressUpdate(0)
             onLoadingStateChange(false)
-            val statusCode = errorResponse?.statusCode ?: return
-            onError(errorResponse.statusCode, "HTTP Error $statusCode")
+            onError(statusCode, "HTTP Error $statusCode")
             Log.e("WEBVIEW", "❌ HTTP Error loading ${service.name}: $statusCode")
         }
     }
@@ -215,10 +229,8 @@ class CustomWebViewClient(
         view: WebView?, request: WebResourceRequest?
     ): Boolean {
         val url = request?.url?.toString() ?: return false
-        if (url.contains("accounts.google.com")) {
-            view?.settings?.userAgentString = USER_AGENT_FIREFOX_ANDROID
-        } else {
-            view?.settings?.userAgentString = getCleanUserAgent(context, context.settingsManager.settingsFlow.value.desktopView)
+        if (view != null) {
+            applyUserAgentForUrl(view, url, context.settingsManager.settingsFlow.value.desktopView)
         }
         return !WebViewSecurity.allowConnectivityForService(url)
     }

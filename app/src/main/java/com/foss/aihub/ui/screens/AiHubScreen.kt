@@ -590,7 +590,6 @@ fun AiHubApp(
                 message?.let { jsDialog = JsDialog.BeforeUnload(it, result!!) }
             },
         )
-        updateWebViewSettings(webView, settings, false)
         webViews[service.name] = webView
         if (service.name !in serviceAccessOrder) {
             serviceAccessOrder.add(0, service.name)

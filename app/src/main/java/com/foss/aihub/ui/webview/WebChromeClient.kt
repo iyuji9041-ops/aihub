@@ -17,8 +17,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.foss.aihub.MainActivity
-import com.foss.aihub.utils.USER_AGENT_FIREFOX_ANDROID
-import com.foss.aihub.utils.getCleanUserAgent
 
 open class CustomWebChromeClient(
     private val context: MainActivity,
@@ -71,15 +69,24 @@ open class CustomWebChromeClient(
             ViewGroup.LayoutParams.MATCH_PARENT
         )
 
-        updateWebViewSettings(popupWebView, context.settingsManager.settingsFlow.value, reload = false)
+        val currentSettings = context.settingsManager.settingsFlow.value
+        val hintUrl = view?.hitTestResult?.extra
+        registerGoogleAuthDocumentStartScript(popupWebView)
+        updateWebViewSettings(popupWebView, currentSettings, reload = false, serviceUrl = hintUrl)
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(popupWebView, true)
         }
 
+        val retriedPopupAuthUrls = HashSet<String>()
+        var visitedGoogleAuth = isGoogleAuthUrl(hintUrl)
+        var closedBySite = false
+        var lastPopupUrl: String? = hintUrl
+
         popupWebView.webChromeClient = object : WebChromeClient() {
             override fun onCloseWindow(window: WebView?) {
                 super.onCloseWindow(window)
+                closedBySite = true
                 CookieManager.getInstance().flush()
                 try {
                     dialog.dismiss()
@@ -89,32 +96,91 @@ open class CustomWebChromeClient(
                 window?.destroy()
                 activeWebViews.remove(window)
             }
+
+            override fun onCreateWindow(
+                view: WebView?, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message?
+            ): Boolean {
+                return this@CustomWebChromeClient.onCreateWindow(view, isDialog, isUserGesture, resultMsg)
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                return this@CustomWebChromeClient.onShowFileChooser(webView, filePathCallback, fileChooserParams)
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest) {
+                this@CustomWebChromeClient.onPermissionRequest(request)
+            }
+
+            override fun onJsAlert(
+                view: WebView?, url: String?, message: String?, result: JsResult?
+            ): Boolean {
+                return this@CustomWebChromeClient.onJsAlert(view, url, message, result)
+            }
+
+            override fun onJsPrompt(
+                view: WebView?, url: String?, message: String?, defaultValue: String?, result: JsPromptResult?
+            ): Boolean {
+                return this@CustomWebChromeClient.onJsPrompt(view, url, message, defaultValue, result)
+            }
+
+            override fun onJsConfirm(
+                view: WebView?, url: String?, message: String?, result: JsResult?
+            ): Boolean {
+                return this@CustomWebChromeClient.onJsConfirm(view, url, message, result)
+            }
+
+            override fun onJsBeforeUnload(
+                view: WebView?, url: String?, message: String?, result: JsResult?
+            ): Boolean {
+                return this@CustomWebChromeClient.onJsBeforeUnload(view, url, message, result)
+            }
         }
 
         popupWebView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
                 view: WebView?, request: WebResourceRequest?
             ): Boolean {
-                val url = request?.url?.toString() ?: ""
-                if (url.contains("accounts.google.com")) {
-                    view?.settings?.userAgentString = USER_AGENT_FIREFOX_ANDROID
-                } else {
-                    view?.settings?.userAgentString = getCleanUserAgent(context, context.settingsManager.settingsFlow.value.desktopView)
+                val url = request?.url?.toString() ?: return false
+                lastPopupUrl = url
+                if (url.startsWith("https://") || url.startsWith("http://")) {
+                    if (isGoogleAuthUrl(url)) {
+                        visitedGoogleAuth = true
+                    }
+                    if (view != null) {
+                        applyUserAgentForUrl(
+                            view,
+                            url,
+                            context.settingsManager.settingsFlow.value.desktopView
+                        )
+                    }
+                    return false
                 }
-                return if (url.startsWith("https://") || url.startsWith("http://")) {
-                    false
-                } else {
-                    super.shouldOverrideUrlLoading(view, request)
-                }
+                // Ignore unsupported schemes (e.g., intent:// Passkey prompts) inside auth popup
+                return true
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                if (url?.contains("accounts.google.com") == true) {
-                    view?.settings?.userAgentString = USER_AGENT_FIREFOX_ANDROID
-                } else if (url != null) {
-                    view?.settings?.userAgentString = getCleanUserAgent(context, context.settingsManager.settingsFlow.value.desktopView)
+                lastPopupUrl = url
+                if (url != null && view != null) {
+                    val isDesktop = context.settingsManager.settingsFlow.value.desktopView
+                    if (isGoogleAuthUrl(url)) {
+                        visitedGoogleAuth = true
+                        if (retryWithGoogleAuthUserAgentIfNeeded(view, url, isDesktop, retriedPopupAuthUrls)) {
+                            return
+                        }
+                    }
+                    applyUserAgentForUrl(view, url, isDesktop)
                 }
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                CookieManager.getInstance().flush()
             }
         }
 
@@ -140,6 +206,13 @@ open class CustomWebChromeClient(
             if (activeWebViews.contains(popupWebView)) {
                 activeWebViews.remove(popupWebView)
                 popupWebView.destroy()
+            }
+            if (!closedBySite && visitedGoogleAuth) {
+                val mainHost = try { mainWebView?.url?.let { Uri.parse(it).host?.lowercase() } } catch (_: Exception) { null }
+                val popupHost = try { lastPopupUrl?.let { Uri.parse(it).host?.lowercase() } } catch (_: Exception) { null }
+                if (mainHost != null && popupHost == mainHost) {
+                    mainWebView?.reload()
+                }
             }
         }
 

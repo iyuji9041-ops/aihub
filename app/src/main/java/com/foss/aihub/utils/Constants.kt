@@ -19,7 +19,7 @@ const val AI_SERVICES_FILE = "ais.json"
 const val DOMAINS_FILE = "domains.txt"
 
 const val USER_AGENT_FIREFOX_ANDROID =
-    "Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0"
+    "Mozilla/5.0 (Android 14; Mobile; rv:136.0) Gecko/136.0 Firefox/136.0"
 
 private const val FALLBACK_MAJOR_VERSION = "131"
 private const val FALLBACK_FULL_VERSION = "131.0.6778.135"
