@@ -736,9 +736,13 @@ fun AiHubApp(
     LaunchedEffect(initialServiceNames, showHomeDashboard) {
         if (!showHomeDashboard && !initialTabsCreated) {
             initialTabsCreated = true
-            initialServiceNames.forEach { serviceName ->
-                val service = aiServices.find { it.name == serviceName } ?: return@forEach
-                getOrCreateWebView(service)
+            // Only pre-create multiple default tabs when explicitly enabled;
+            // otherwise the user already chose a service and Duck AI must not auto-open.
+            if (!settings.loadLastOpenedAI && settings.multipleDefaultAi) {
+                initialServiceNames.forEach { serviceName ->
+                    val service = aiServices.find { it.name == serviceName } ?: return@forEach
+                    getOrCreateWebView(service)
+                }
             }
         }
     }
@@ -824,11 +828,13 @@ fun AiHubApp(
         }
     }
 
-    LaunchedEffect(selectedService.name) {
+    LaunchedEffect(selectedService.name, showHomeDashboard) {
+        val wv = webViews[selectedService.name]
+        if (showHomeDashboard && wv == null) return@LaunchedEffect
+
         serviceAccessOrder.remove(selectedService.name)
         serviceAccessOrder.add(0, selectedService.name)
 
-        val wv = webViews[selectedService.name]
         if (wv != null) {
             val isActuallyLoading = wv.progress < 100
             val currentError = serviceStates[selectedService.name]?.error
