@@ -17,8 +17,8 @@ android {
         minSdk = 26
         //noinspection OldTargetApi
         targetSdk = 36
-        versionCode = 23
-        versionName = "3.2.7"
+        versionCode = 24
+        versionName = "3.2.8"
     }
 
     compileOptions {

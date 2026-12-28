@@ -13,7 +13,7 @@ const val SUPPORT_EMAIL = ""
 const val CLOUD_BASE_URL = "https://raw.githubusercontent.com/iyuji9041-ops/aihub/main/app/src/main/assets/"
 const val CONFIG_PUBLIC_KEY_BASE64 = ""
 const val APP_NAME = "Zaswix Hub"
-const val VERSION = "3.2.7"
+const val VERSION = "3.2.8"
 const val AI_SERVICES_FILE = "ais.json"
 const val DOMAINS_FILE = "domains.txt"
 

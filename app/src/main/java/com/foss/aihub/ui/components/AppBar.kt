@@ -176,7 +176,7 @@ fun AiHubAppBar(
         label = "icon_rotation"
     )
 
-    Column(modifier = Modifier.fillMaxWidth()) {
+    Box(modifier = Modifier.fillMaxWidth()) {
         TopAppBar(
             title = {
                 AnimatedContent(
@@ -664,15 +664,18 @@ fun AiHubAppBar(
         )
 
         HorizontalDivider(
-            thickness = 0.8.dp,
-            color = colorScheme.outlineVariant.copy(alpha = 0.6f)
+            thickness = 0.5.dp,
+            color = colorScheme.outlineVariant.copy(alpha = 0.28f),
+            modifier = Modifier.align(Alignment.BottomCenter)
         )
 
         LoadingLine(
             isVisible = isLoading,
             accentColor = loadingColor,
             progress = loadingProgress,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
         )
     }
 
@@ -747,27 +750,27 @@ private fun LoadingLine(
     progress: Int = 0
 ) {
     val animatedFraction by animateFloatAsState(
-        targetValue = progress / 100f,
-        animationSpec = tween(durationMillis = 600),
+        targetValue = (progress / 100f).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 400),
         label = "progress"
     )
 
     androidx.compose.animation.AnimatedVisibility(
         visible = isVisible,
-        enter = fadeIn(animationSpec = tween(300)),
-        exit = fadeOut(animationSpec = tween(300)),
+        enter = fadeIn(animationSpec = tween(200)),
+        exit = fadeOut(animationSpec = tween(200)),
         modifier = modifier
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(4.dp)
-                .background(accentColor.copy(alpha = 0.2f))
+                .height(2.5.dp)
+                .background(Color.Transparent)
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(animatedFraction)
-                    .height(4.dp)
+                    .height(2.5.dp)
                     .background(accentColor)
             )
         }

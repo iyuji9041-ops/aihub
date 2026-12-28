@@ -1205,44 +1205,24 @@ fun AiHubApp(
                     onToolsClick = { showToolsSheet = true }
                 )
             },
-            bottomBar = {
-                if (dockOrientation == DockOrientation.HORIZONTAL && showPillDock) {
-                    PillDock(
-                        orientation = DockOrientation.HORIZONTAL,
-                        selected = if (showHomeDashboard) DockTab.HOME else DockTab.TABS,
-                        tabCount = webViews.size,
-                        isFrozen = dockFrozenState,
-                        isAudioAllowed = isCurrentAudioAllowed,
-                        isVideoAllowed = isCurrentVideoAllowed,
-                        collapsed = dockCollapsed,
-                        onCollapsedChange = { dockCollapsed = it },
-                        onAdd = { showQuickAddAiDialog = true },
-                        onSearch = dockSearchAction,
-                        onHome = dockHomeAction,
-                        onTabs = { showActiveTabsDialog = true },
-                        onFreeze = handleDockFreeze,
-                        onFreezeLongPress = { toggleFreezeMode() },
-                        onVault = { showPromptVault = true },
-                        onToggleAudio = toggleCurrentAudio,
-                        onToggleVideo = toggleCurrentVideo,
-                        onMore = { showToolsSheet = true }
-                    )
-                }
-            },
             snackbarHost = {
                 SnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 8.dp),
+                        .padding(
+                            start = 8.dp,
+                            end = 8.dp,
+                            bottom = if (dockOrientation == DockOrientation.HORIZONTAL && showPillDock) 80.dp else 8.dp
+                        ),
                 )
             },
         ) { innerPadding ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(top = innerPadding.calculateTopPadding())
                     .background(MaterialTheme.colorScheme.background)
             ) {
                 if (showHomeDashboard) {
@@ -1478,6 +1458,31 @@ fun AiHubApp(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
+                    )
+                }
+
+                // Floating Pill Dock overlay (both Horizontal & Vertical float edge-to-edge over content)
+                if (dockOrientation == DockOrientation.HORIZONTAL && showPillDock) {
+                    PillDock(
+                        orientation = DockOrientation.HORIZONTAL,
+                        selected = if (showHomeDashboard) DockTab.HOME else DockTab.TABS,
+                        tabCount = webViews.size,
+                        isFrozen = dockFrozenState,
+                        isAudioAllowed = isCurrentAudioAllowed,
+                        isVideoAllowed = isCurrentVideoAllowed,
+                        collapsed = dockCollapsed,
+                        onCollapsedChange = { dockCollapsed = it },
+                        onAdd = { showQuickAddAiDialog = true },
+                        onSearch = dockSearchAction,
+                        onHome = dockHomeAction,
+                        onTabs = { showActiveTabsDialog = true },
+                        onFreeze = handleDockFreeze,
+                        onFreezeLongPress = { toggleFreezeMode() },
+                        onVault = { showPromptVault = true },
+                        onToggleAudio = toggleCurrentAudio,
+                        onToggleVideo = toggleCurrentVideo,
+                        onMore = { showToolsSheet = true },
+                        modifier = Modifier.align(Alignment.BottomCenter)
                     )
                 }
 
