@@ -10,34 +10,36 @@ const val USER_AGENT_MOBILE =
 const val GITHUB_USER_NAME = "iyuji9041-ops"
 const val GITHUB_REPO_NAME = "aihub"
 const val SUPPORT_EMAIL = ""
-const val CLOUD_BASE_URL = "https://raw.githubusercontent.com/iyuji9041-ops/aihub-config-data/main/"
-const val UPSTREAM_MIRROR_BASE_URL = "https://silentcoderhere.github.io/aihub-config-data/"
+const val CLOUD_BASE_URL = "https://raw.githubusercontent.com/iyuji9041-ops/aihub/main/app/src/main/assets/"
 const val CONFIG_PUBLIC_KEY_BASE64 = ""
 const val APP_NAME = "Zaswix Hub"
-const val VERSION = "3.2.3"
+const val VERSION = "3.2.8"
 const val AI_SERVICES_FILE = "ais.json"
 const val DOMAINS_FILE = "domains.txt"
-
-const val USER_AGENT_FIREFOX_ANDROID =
-    "Mozilla/5.0 (Android 14; Mobile; rv:136.0) Gecko/136.0 Firefox/136.0"
 
 private const val FALLBACK_MAJOR_VERSION = "131"
 private const val FALLBACK_FULL_VERSION = "131.0.6778.135"
 
+@Volatile
+private var cachedChromiumVersion: Pair<String, String>? = null
+
 fun extractChromiumVersion(context: Context): Pair<String, String> {
+    cachedChromiumVersion?.let { return it }
     val defaultUa = try {
         WebSettings.getDefaultUserAgent(context)
     } catch (_: Exception) {
         ""
     }
     val match = Regex("Chrome/((\\d+)(?:\\.[0-9]+)+)").find(defaultUa)
-    return if (match != null) {
+    val versionPair = if (match != null) {
         val fullVersion = match.groupValues[1]
         val majorVersion = match.groupValues[2]
         Pair(majorVersion, fullVersion)
     } else {
         Pair(FALLBACK_MAJOR_VERSION, FALLBACK_FULL_VERSION)
     }
+    cachedChromiumVersion = versionPair
+    return versionPair
 }
 
 fun getCleanUserAgent(context: Context, isDesktop: Boolean): String {

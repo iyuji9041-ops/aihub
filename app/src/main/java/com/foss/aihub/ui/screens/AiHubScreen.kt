@@ -736,9 +736,13 @@ fun AiHubApp(
     LaunchedEffect(initialServiceNames, showHomeDashboard) {
         if (!showHomeDashboard && !initialTabsCreated) {
             initialTabsCreated = true
-            initialServiceNames.forEach { serviceName ->
-                val service = aiServices.find { it.name == serviceName } ?: return@forEach
-                getOrCreateWebView(service)
+            // Only pre-create multiple default tabs when explicitly enabled;
+            // otherwise the user already chose a service and Duck AI must not auto-open.
+            if (!settings.loadLastOpenedAI && settings.multipleDefaultAi) {
+                initialServiceNames.forEach { serviceName ->
+                    val service = aiServices.find { it.name == serviceName } ?: return@forEach
+                    getOrCreateWebView(service)
+                }
             }
         }
     }
@@ -824,11 +828,13 @@ fun AiHubApp(
         }
     }
 
-    LaunchedEffect(selectedService.name) {
+    LaunchedEffect(selectedService.name, showHomeDashboard) {
+        val wv = webViews[selectedService.name]
+        if (showHomeDashboard && wv == null) return@LaunchedEffect
+
         serviceAccessOrder.remove(selectedService.name)
         serviceAccessOrder.add(0, selectedService.name)
 
-        val wv = webViews[selectedService.name]
         if (wv != null) {
             val isActuallyLoading = wv.progress < 100
             val currentError = serviceStates[selectedService.name]?.error
@@ -912,15 +918,27 @@ fun AiHubApp(
     ModalNavigationDrawer(
         drawerState = drawerState, gesturesEnabled = drawerState.isOpen,
         drawerContent = {
+            val drawerWebViewStates by remember {
+                derivedStateOf {
+                    serviceStates.mapValues { it.value.webViewState }
+                }
+            }
             DrawerContent(
                 aiServices = aiServices,
                 onServicesUpdated = onServicesUpdated,
                 selectedService = selectedService,
                 onServiceSelected = { service ->
+                    dockSearchOpen = false
+                    resumeService(service.name)
                     selectedService = service
+                    showHomeDashboard = false
                     scope.launch { drawerState.close() }
                 },
                 onServiceReload = { service ->
+                    dockSearchOpen = false
+                    resumeService(service.name)
+                    selectedService = service
+                    showHomeDashboard = false
                     scope.launch { drawerState.close() }
                     webViews[service.name]?.reload()
 
@@ -933,7 +951,7 @@ fun AiHubApp(
                         )
                     }
                 },
-                webViewStates = serviceStates.mapValues { it.value.webViewState },
+                webViewStates = drawerWebViewStates,
                 enabledServices = settings.enabledServices,
                 serviceOrder = settings.serviceOrder,
                 favoriteServices = settings.favoriteServices,
@@ -1193,44 +1211,24 @@ fun AiHubApp(
                     onToolsClick = { showToolsSheet = true }
                 )
             },
-            bottomBar = {
-                if (dockOrientation == DockOrientation.HORIZONTAL && showPillDock) {
-                    PillDock(
-                        orientation = DockOrientation.HORIZONTAL,
-                        selected = if (showHomeDashboard) DockTab.HOME else DockTab.TABS,
-                        tabCount = webViews.size,
-                        isFrozen = dockFrozenState,
-                        isAudioAllowed = isCurrentAudioAllowed,
-                        isVideoAllowed = isCurrentVideoAllowed,
-                        collapsed = dockCollapsed,
-                        onCollapsedChange = { dockCollapsed = it },
-                        onAdd = { showQuickAddAiDialog = true },
-                        onSearch = dockSearchAction,
-                        onHome = dockHomeAction,
-                        onTabs = { showActiveTabsDialog = true },
-                        onFreeze = handleDockFreeze,
-                        onFreezeLongPress = { toggleFreezeMode() },
-                        onVault = { showPromptVault = true },
-                        onToggleAudio = toggleCurrentAudio,
-                        onToggleVideo = toggleCurrentVideo,
-                        onMore = { showToolsSheet = true }
-                    )
-                }
-            },
             snackbarHost = {
                 SnackbarHost(
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 8.dp),
+                        .padding(
+                            start = 8.dp,
+                            end = 8.dp,
+                            bottom = if (dockOrientation == DockOrientation.HORIZONTAL && showPillDock) 80.dp else 8.dp
+                        ),
                 )
             },
         ) { innerPadding ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .padding(top = innerPadding.calculateTopPadding())
                     .background(MaterialTheme.colorScheme.background)
             ) {
                 if (showHomeDashboard) {
@@ -1466,6 +1464,31 @@ fun AiHubApp(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
+                    )
+                }
+
+                // Floating Pill Dock overlay (both Horizontal & Vertical float edge-to-edge over content)
+                if (dockOrientation == DockOrientation.HORIZONTAL && showPillDock) {
+                    PillDock(
+                        orientation = DockOrientation.HORIZONTAL,
+                        selected = if (showHomeDashboard) DockTab.HOME else DockTab.TABS,
+                        tabCount = webViews.size,
+                        isFrozen = dockFrozenState,
+                        isAudioAllowed = isCurrentAudioAllowed,
+                        isVideoAllowed = isCurrentVideoAllowed,
+                        collapsed = dockCollapsed,
+                        onCollapsedChange = { dockCollapsed = it },
+                        onAdd = { showQuickAddAiDialog = true },
+                        onSearch = dockSearchAction,
+                        onHome = dockHomeAction,
+                        onTabs = { showActiveTabsDialog = true },
+                        onFreeze = handleDockFreeze,
+                        onFreezeLongPress = { toggleFreezeMode() },
+                        onVault = { showPromptVault = true },
+                        onToggleAudio = toggleCurrentAudio,
+                        onToggleVideo = toggleCurrentVideo,
+                        onMore = { showToolsSheet = true },
+                        modifier = Modifier.align(Alignment.BottomCenter)
                     )
                 }
 

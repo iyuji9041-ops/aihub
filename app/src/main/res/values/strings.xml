@@ -48,7 +48,7 @@
     <string name="action_update">Update</string>
     <string name="action_update_services">Update AI &amp; services</string>
     <string name="action_view_details">Details</string>
-    <string name="app_author" translatable="false">Silent Coder</string>
+    <string name="app_author" translatable="false">Zaswix</string>
     <string name="app_logo_description">AI Hub Logo</string>
     <string name="app_name" translatable="false">Zaswix Hub</string>
     <string name="copy_link_description">Copy link to clipboard</string>

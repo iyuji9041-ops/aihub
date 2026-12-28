@@ -26,7 +26,11 @@ class CustomWebViewClient(
     private val shareInterface: ShareInterface? = null
 ) : WebViewClient() {
     private var hasErrorOccurred = false
-    private val retriedGoogleAuthUrls = HashSet<String>()
+    private val serviceHost: String? = try {
+        Uri.parse(service.url).host?.lowercase()
+    } catch (_: Exception) {
+        null
+    }
 
     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
         super.onPageStarted(view, url, favicon)
@@ -36,12 +40,8 @@ class CustomWebViewClient(
         hasErrorOccurred = false
         onLoadingStateChange(true)
         onProgressUpdate(0)
-        val isDesktop = context.settingsManager.settingsFlow.value.desktopView
         if (view != null && url != null) {
-            if (retryWithGoogleAuthUserAgentIfNeeded(view, url, isDesktop, retriedGoogleAuthUrls)) {
-                return
-            }
-            applyUserAgentForUrl(view, url, isDesktop)
+            applyUserAgentForUrl(view, url, context.settingsManager.settingsFlow.value.desktopView)
         }
         if (!isAuthOrChallengeUrl(url)) {
             injectMediaGuard(view)
@@ -54,12 +54,7 @@ class CustomWebViewClient(
         if (url.isNullOrBlank()) return false
         val uri = try { Uri.parse(url) } catch (_: Exception) { return false }
         val host = uri.host?.lowercase() ?: return false
-        val authChallengeDomains = listOf(
-            "challenges.cloudflare.com",
-            "auth0.com",
-            "accounts.x.ai"
-        )
-        return authChallengeDomains.any { domain ->
+        return AUTH_CHALLENGE_DOMAINS.any { domain ->
             host == domain || host.endsWith(".$domain")
         }
     }
@@ -72,34 +67,7 @@ class CustomWebViewClient(
 
             if (view != null && !isAuthOrChallengeUrl(url)) {
                 val isDesktop = context.settingsManager.settingsFlow.value.desktopView
-                val viewportJs = if (isDesktop) {
-                    """
-                    (function() {
-                        try {
-                            let meta = document.querySelector('meta[name="viewport"]');
-                            if (!meta) {
-                                meta = document.createElement('meta');
-                                meta.name = 'viewport';
-                                document.head.appendChild(meta);
-                            }
-                            meta.content = 'width=1280, initial-scale=0.35, minimum-scale=0.25, maximum-scale=5.0, user-scalable=yes';
-                            window.dispatchEvent(new Event('resize'));
-                        } catch(e) {}
-                    })();
-                    """.trimIndent()
-                } else {
-                    """
-                    (function() {
-                        try {
-                            let meta = document.querySelector('meta[name="viewport"]');
-                            if (meta) {
-                                meta.content = 'width=device-width, initial-scale=1.0';
-                                window.dispatchEvent(new Event('resize'));
-                            }
-                        } catch(e) {}
-                    })();
-                    """.trimIndent()
-                }
+                val viewportJs = if (isDesktop) DESKTOP_VIEWPORT_JS else MOBILE_VIEWPORT_JS
                 view.evaluateJavascript(viewportJs, null)
 
                 injectBlobInterceptor(view)
@@ -141,16 +109,6 @@ class CustomWebViewClient(
             val reqUrl = request.url?.toString()
             if (reqUrl == "about:blank") return
             val statusCode = errorResponse?.statusCode ?: return
-            if (statusCode == 403 &&
-                reqUrl != null &&
-                view != null &&
-                isGoogleAuthUrl(reqUrl) &&
-                retriedGoogleAuthUrls.add(reqUrl)
-            ) {
-                applyUserAgentForUrl(view, reqUrl, context.settingsManager.settingsFlow.value.desktopView)
-                view.post { view.loadUrl(reqUrl) }
-                return
-            }
             hasErrorOccurred = true
             onProgressUpdate(0)
             onLoadingStateChange(false)
@@ -162,7 +120,8 @@ class CustomWebViewClient(
     override fun shouldInterceptRequest(
         view: WebView?, request: WebResourceRequest?
     ): WebResourceResponse? {
-        val url = request?.url?.toString() ?: return null
+        val reqUri = request?.url ?: return null
+        val url = reqUri.toString()
         if (!WebViewSecurity.allowConnectivityForService(url)) {
             return WebResourceResponse(
                 "text/html",
@@ -175,19 +134,14 @@ class CustomWebViewClient(
         }
 
         try {
-            if (request.isForMainFrame == false) {
-                val settings = context.settingsManager.settingsFlow.value
-                val serviceHost = try { Uri.parse(service.url).host?.lowercase() } catch (_: Exception) { null }
-                val path = request.url?.path?.lowercase() ?: ""
-
-                if (serviceHost != null) {
-                    val isAudioAllowed = settings.audioAllowedHosts.any { h ->
-                        val hl = h.trim().lowercase()
-                        serviceHost == hl || serviceHost.endsWith(".$hl") || hl.endsWith(".$serviceHost")
-                    }
-                    if (!isAudioAllowed) {
-                        val audioExtensions = listOf(".mp3", ".aac", ".ogg", ".oga", ".wav", ".m4a", ".opus", ".flac")
-                        if (audioExtensions.any { path.endsWith(it) }) {
+            if (!request.isForMainFrame && serviceHost != null) {
+                val path = reqUri.path
+                val dotIndex = path?.lastIndexOf('.') ?: -1
+                if (dotIndex >= 0 && path != null && dotIndex < path.length - 1) {
+                    val ext = path.substring(dotIndex + 1).lowercase()
+                    if (ext in AUDIO_EXTENSIONS) {
+                        val settings = context.settingsManager.settingsFlow.value
+                        if (!isHostAllowed(serviceHost, settings.audioAllowedHosts)) {
                             return WebResourceResponse(
                                 "audio/mpeg",
                                 "UTF-8",
@@ -197,15 +151,9 @@ class CustomWebViewClient(
                                 ByteArrayInputStream(ByteArray(0))
                             )
                         }
-                    }
-
-                    val isVideoAllowed = settings.videoAllowedHosts.any { h ->
-                        val hl = h.trim().lowercase()
-                        serviceHost == hl || serviceHost.endsWith(".$hl") || hl.endsWith(".$serviceHost")
-                    }
-                    if (!isVideoAllowed) {
-                        val videoExtensions = listOf(".mp4", ".webm", ".mov", ".m3u8", ".mpd", ".m4s")
-                        if (videoExtensions.any { path.endsWith(it) }) {
+                    } else if (ext in VIDEO_EXTENSIONS) {
+                        val settings = context.settingsManager.settingsFlow.value
+                        if (!isHostAllowed(serviceHost, settings.videoAllowedHosts)) {
                             return WebResourceResponse(
                                 "video/mp4",
                                 "UTF-8",
@@ -235,26 +183,38 @@ class CustomWebViewClient(
         return !WebViewSecurity.allowConnectivityForService(url)
     }
 
+    private fun isHostAllowed(host: String, allowedSet: Set<String>): Boolean {
+        if (allowedSet.isEmpty()) return false
+        return allowedSet.any { h ->
+            val hl = h.trim().lowercase()
+            hl.isNotEmpty() && (host == hl || host.endsWith(".$hl") || hl.endsWith(".$host"))
+        }
+    }
+
+    private fun getCachedAssetScript(fileName: String): String {
+        return assetScriptCache.getOrPut(fileName) {
+            context.readAssetsFile(fileName).trimIndent()
+        }
+    }
+
     private fun injectBlobInterceptor(view: WebView) {
-        val script = context.readAssetsFile("blobDownloadInterceptor.txt").trimIndent()
-        view.evaluateJavascript(script) { result ->
-            Log.d("WebView", "Blob interceptor injection result: $result")
+        val script = getCachedAssetScript("blobDownloadInterceptor.txt")
+        if (script.isNotEmpty()) {
+            view.evaluateJavascript(script, null)
         }
     }
 
     private fun injectShareInterceptor(view: WebView) {
-        val script = context.readAssetsFile("webSharePolyfill.txt").trimIndent()
-        view.evaluateJavascript(script) { result ->
-            Log.d("WebView", "Share injection result: $result")
+        val script = getCachedAssetScript("webSharePolyfill.txt")
+        if (script.isNotEmpty()) {
+            view.evaluateJavascript(script, null)
         }
     }
 
     private fun injectCustomJs(view: WebView) {
         val script = context.settingsManager.settingsFlow.value.customJs.trimIndent()
         if (script.isNotEmpty()) {
-            view.evaluateJavascript(script) { result ->
-                Log.d("WebView", "Custom js injection result: $result")
-            }
+            view.evaluateJavascript(script, null)
         }
     }
 
@@ -262,7 +222,7 @@ class CustomWebViewClient(
         val css = context.settingsManager.settingsFlow.value.customCss.trimIndent()
         if (css.isNotEmpty()) {
             val escapedCss = css.replace("\\", "\\\\").replace("'", "\\'").replace("\n", "\\n")
-            val script = context.readAssetsFile("customCss.txt").replace("{{CSS}}", escapedCss)
+            val script = getCachedAssetScript("customCss.txt").replace("{{CSS}}", escapedCss)
             view.evaluateJavascript(script, null)
         }
     }
@@ -271,17 +231,10 @@ class CustomWebViewClient(
         if (view == null) return
         try {
             val settings = context.settingsManager.settingsFlow.value
-            val serviceHost = try { Uri.parse(service.url).host?.lowercase() } catch (_: Exception) { null }
-            val isAudioAllowed = serviceHost != null && settings.audioAllowedHosts.any { h ->
-                val hl = h.trim().lowercase()
-                serviceHost == hl || serviceHost.endsWith(".$hl") || hl.endsWith(".$serviceHost")
-            }
+            val isAudioAllowed = serviceHost != null && isHostAllowed(serviceHost, settings.audioAllowedHosts)
             val isAudioMuted = !isAudioAllowed
 
-            val isVideoAllowed = serviceHost != null && settings.videoAllowedHosts.any { h ->
-                val hl = h.trim().lowercase()
-                serviceHost == hl || serviceHost.endsWith(".$hl") || hl.endsWith(".$serviceHost")
-            }
+            val isVideoAllowed = serviceHost != null && isHostAllowed(serviceHost, settings.videoAllowedHosts)
             val isVideoBlocked = !isVideoAllowed
 
             val js = """
@@ -343,5 +296,47 @@ class CustomWebViewClient(
             """.trimIndent()
             view.evaluateJavascript(js, null)
         } catch (_: Exception) {}
+    }
+
+    companion object {
+        private val AUTH_CHALLENGE_DOMAINS = arrayOf(
+            "challenges.cloudflare.com",
+            "auth0.com",
+            "accounts.x.ai"
+        )
+        private val AUDIO_EXTENSIONS = hashSetOf(
+            "mp3", "aac", "ogg", "oga", "wav", "m4a", "opus", "flac"
+        )
+        private val VIDEO_EXTENSIONS = hashSetOf(
+            "mp4", "webm", "mov", "m3u8", "mpd", "m4s"
+        )
+        private val assetScriptCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+        private val DESKTOP_VIEWPORT_JS = """
+            (function() {
+                try {
+                    let meta = document.querySelector('meta[name="viewport"]');
+                    if (!meta) {
+                        meta = document.createElement('meta');
+                        meta.name = 'viewport';
+                        document.head.appendChild(meta);
+                    }
+                    meta.content = 'width=1280, initial-scale=0.35, minimum-scale=0.25, maximum-scale=5.0, user-scalable=yes';
+                    window.dispatchEvent(new Event('resize'));
+                } catch(e) {}
+            })();
+        """.trimIndent()
+
+        private val MOBILE_VIEWPORT_JS = """
+            (function() {
+                try {
+                    let meta = document.querySelector('meta[name="viewport"]');
+                    if (meta) {
+                        meta.content = 'width=device-width, initial-scale=1.0';
+                        window.dispatchEvent(new Event('resize'));
+                    }
+                } catch(e) {}
+            })();
+        """.trimIndent()
     }
 }

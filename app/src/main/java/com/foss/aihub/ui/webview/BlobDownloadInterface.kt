@@ -41,6 +41,11 @@ class BlobDownloadInterface(
             Log.w("BlobDownload", "Blocked unauthorized call from top host: $currentTopLevelHost, expected: $serviceHost")
             return
         }
+        if (base64.length > MAX_BASE64_LENGTH) {
+            Log.w("BlobDownload", "Rejected oversized blob download: ${base64.length} chars")
+            downloadFailed("File too large")
+            return
+        }
         Log.d(
             "BlobDownload",
             "saveBase64File called - fileName: $fileName, mimeType: $mimeType, base64 length: ${base64.length}"
@@ -51,8 +56,12 @@ class BlobDownloadInterface(
                 val decodedBytes = decodeBase64(base64)
                 Log.d("BlobDownload", "Decoded bytes: ${decodedBytes.size}")
 
+                val safeMime = mimeType.trim().lowercase()
+                    .takeIf { it.matches(Regex("^[a-z0-9.+-]+/[a-z0-9.+-]+$")) }
+                    ?: "application/octet-stream"
+
                 saveToDownloads(
-                    fileName, mimeType.ifEmpty { "application/octet-stream" }, decodedBytes
+                    fileName, safeMime, decodedBytes
                 )
 
                 withContext(Dispatchers.Main) {
@@ -164,5 +173,10 @@ class BlobDownloadInterface(
                 )
             }
         }
+    }
+
+    companion object {
+        // ~25 MB decoded cap to prevent OOM from oversized JS payloads
+        private const val MAX_BASE64_LENGTH = 35_000_000
     }
 }

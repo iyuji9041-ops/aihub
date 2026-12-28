@@ -206,60 +206,61 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun loadAllData(): Pair<List<AiService>, HashSet<String>> {
-        CloudDataHandler.ensureFallbackData(this)
+    private suspend fun loadAllData(): Pair<List<AiService>, HashSet<String>> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            CloudDataHandler.ensureFallbackData(this@MainActivity)
 
-        val domainsFile = File(filesDir, DOMAINS_FILE)
-        var domainsSet = if (domainsFile.exists()) {
-            domainsFile.bufferedReader().useLines { lines ->
-                lines.map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("#") }.toHashSet()
-            }
-        } else {
-            HashSet()
-        }
-
-        var services = loadServices(this)
-
-        if (domainsSet.isEmpty() || services.size <= 12) {
-            try {
-                CloudDataHandler.updateAiServices(this, force = true)
-                CloudDataHandler.updateDomains(this, force = true)
-            } catch (_: Exception) {
-                // Ignore cloud update failure and rely on local built-in fallback
-            }
-            CloudDataHandler.ensureFallbackData(this)
-
-            if (domainsFile.exists()) {
-                domainsSet = domainsFile.bufferedReader().useLines { lines ->
+            val domainsFile = File(filesDir, DOMAINS_FILE)
+            var domainsSet = if (domainsFile.exists()) {
+                domainsFile.bufferedReader().useLines { lines ->
                     lines.map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("#") }.toHashSet()
                 }
+            } else {
+                HashSet()
             }
-            services = loadServices(this)
-        }
 
-        if (services.isEmpty()) throw IllegalStateException("No AI services available")
+            var services = loadServices(this@MainActivity)
 
-        // BUG FIX: the old code re-enabled EVERY service on each launch whenever the user had
-        // disabled one. We now remember which services we have already seen: only brand-new
-        // ones are auto-enabled, anything the user switched off stays off.
-        val allServiceNames = services.map { it.name }
-        var known = settingsManager.loadKnownServices()
-        if (known.isEmpty() && settingsManager.loadEnabledServices().isNotEmpty()) {
-            // upgrade from an older build: respect the user's current selection
-            known = allServiceNames.toSet()
-            settingsManager.saveKnownServices(known)
-        }
-        val newNames = allServiceNames.filter { it !in known }
-        if (newNames.isNotEmpty()) {
-            settingsManager.updateSettings { current ->
-                current.enabledServices = current.enabledServices + newNames
-                current.serviceOrder = (current.serviceOrder + newNames).distinct()
+            if (domainsSet.isEmpty() || services.size <= 12) {
+                try {
+                    CloudDataHandler.updateAiServices(this@MainActivity, force = true)
+                    CloudDataHandler.updateDomains(this@MainActivity, force = true)
+                } catch (_: Exception) {
+                    // Ignore cloud update failure and rely on local built-in fallback
+                }
+                CloudDataHandler.ensureFallbackData(this@MainActivity)
+
+                if (domainsFile.exists()) {
+                    domainsSet = domainsFile.bufferedReader().useLines { lines ->
+                        lines.map { it.trim() }.filter { it.isNotBlank() && !it.startsWith("#") }.toHashSet()
+                    }
+                }
+                services = loadServices(this@MainActivity)
             }
-            settingsManager.saveKnownServices(known + newNames)
-        }
 
-        return services to domainsSet
-    }
+            if (services.isEmpty()) throw IllegalStateException("No AI services available")
+
+            // BUG FIX: the old code re-enabled EVERY service on each launch whenever the user had
+            // disabled one. We now remember which services we have already seen: only brand-new
+            // ones are auto-enabled, anything the user switched off stays off.
+            val allServiceNames = services.map { it.name }
+            var known = settingsManager.loadKnownServices()
+            if (known.isEmpty() && settingsManager.loadEnabledServices().isNotEmpty()) {
+                // upgrade from an older build: respect the user's current selection
+                known = allServiceNames.toSet()
+                settingsManager.saveKnownServices(known)
+            }
+            val newNames = allServiceNames.filter { it !in known }
+            if (newNames.isNotEmpty()) {
+                settingsManager.updateSettings { current ->
+                    current.enabledServices = current.enabledServices + newNames
+                    current.serviceOrder = (current.serviceOrder + newNames).distinct()
+                }
+                settingsManager.saveKnownServices(known + newNames)
+            }
+
+            services to domainsSet
+        }
 
     private fun initializeFileChooserLauncher() {
         fileChooserLauncher = registerForActivityResult(

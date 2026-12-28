@@ -46,7 +46,7 @@ object DownloadHandler {
                 ).show()
             }
 
-            url.startsWith("http") -> {
+            url.startsWith("https://") -> {
                 downloadFileToDownloads(
                     webView.context, url, userAgent, contentDisposition, mimeType
                 )
@@ -102,6 +102,46 @@ object DownloadHandler {
         }
     }
 
+    private fun openSafeHttpsConnection(
+        initialUrl: String,
+        userAgent: String
+    ): HttpURLConnection {
+        var currentUrl = initialUrl
+        val originalHost = URL(initialUrl).host.lowercase()
+        repeat(5) {
+            val parsed = URL(currentUrl)
+            if (!parsed.protocol.equals("https", ignoreCase = true)) {
+                throw SecurityException("Blocked non-HTTPS download redirect")
+            }
+            val conn = parsed.openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 30_000
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("User-Agent", userAgent)
+
+            if (parsed.host.lowercase() == originalHost) {
+                CookieManager.getInstance().getCookie(currentUrl)?.let { cookies ->
+                    if (cookies.isNotBlank()) {
+                        conn.setRequestProperty("Cookie", cookies)
+                    }
+                }
+            }
+
+            conn.connect()
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) throw Exception("Redirect missing Location")
+                currentUrl = URL(parsed, location).toString()
+            } else {
+                return conn
+            }
+        }
+        throw Exception("Too many redirects")
+    }
+
     private suspend fun downloadAndSaveStreaming(
         context: Context, url: String, userAgent: String, fileName: String, mimeType: String
     ) = withContext(Dispatchers.IO) {
@@ -111,18 +151,7 @@ object DownloadHandler {
         var connection: HttpURLConnection? = null
 
         try {
-            connection = URL(url).openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.setRequestProperty("User-Agent", userAgent)
-
-            CookieManager.getInstance().getCookie(url)?.let { cookies ->
-                if (cookies.isNotBlank()) {
-                    connection.setRequestProperty("Cookie", cookies)
-                }
-            }
-
-            connection.instanceFollowRedirects = true
-            connection.connect()
+            connection = openSafeHttpsConnection(url, userAgent)
 
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
                 throw Exception("Server returned code ${connection.responseCode}")

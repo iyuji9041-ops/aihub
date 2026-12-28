@@ -71,17 +71,71 @@ open class CustomWebChromeClient(
 
         val currentSettings = context.settingsManager.settingsFlow.value
         val hintUrl = view?.hitTestResult?.extra
-        registerGoogleAuthDocumentStartScript(popupWebView)
         updateWebViewSettings(popupWebView, currentSettings, reload = false, serviceUrl = hintUrl)
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(popupWebView, true)
         }
 
-        val retriedPopupAuthUrls = HashSet<String>()
         var visitedGoogleAuth = isGoogleAuthUrl(hintUrl)
         var closedBySite = false
         var lastPopupUrl: String? = hintUrl
+
+        val container = android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
+        val headerBar = android.widget.LinearLayout(context).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            setBackgroundColor(android.graphics.Color.parseColor("#1A1A1F"))
+            val pad = (12 * context.resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, pad / 2)
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        }
+        val titleView = android.widget.TextView(context).apply {
+            text = "Sign in"
+            setTextColor(android.graphics.Color.WHITE)
+            textSize = 14f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            layoutParams = android.widget.LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val browserBtn = android.widget.TextView(context).apply {
+            text = "Open in Browser"
+            setTextColor(android.graphics.Color.parseColor("#90CAF9"))
+            textSize = 13f
+            val pad = (8 * context.resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, pad / 2)
+            setOnClickListener {
+                val targetUrl = popupWebView.url ?: lastPopupUrl
+                if (!targetUrl.isNullOrBlank() && (targetUrl.startsWith("https://") || targetUrl.startsWith("http://"))) {
+                    com.foss.aihub.utils.openInExternalBrowser(context, targetUrl)
+                }
+            }
+        }
+        val closeBtn = android.widget.TextView(context).apply {
+            text = "✕"
+            setTextColor(android.graphics.Color.WHITE)
+            textSize = 16f
+            val pad = (10 * context.resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad / 2, pad / 2)
+            setOnClickListener { dialog.dismiss() }
+        }
+        headerBar.addView(titleView)
+        headerBar.addView(browserBtn)
+        headerBar.addView(closeBtn)
+        popupWebView.layoutParams = android.widget.LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        )
+        container.addView(headerBar)
+        container.addView(popupWebView)
 
         popupWebView.webChromeClient = object : WebChromeClient() {
             override fun onCloseWindow(window: WebView?) {
@@ -170,11 +224,11 @@ open class CustomWebChromeClient(
                     val isDesktop = context.settingsManager.settingsFlow.value.desktopView
                     if (isGoogleAuthUrl(url)) {
                         visitedGoogleAuth = true
-                        if (retryWithGoogleAuthUserAgentIfNeeded(view, url, isDesktop, retriedPopupAuthUrls)) {
-                            return
-                        }
                     }
                     applyUserAgentForUrl(view, url, isDesktop)
+                    try {
+                        titleView.text = Uri.parse(url).host ?: "Sign in"
+                    } catch (_: Exception) {}
                 }
             }
 
@@ -186,7 +240,7 @@ open class CustomWebChromeClient(
 
         activeWebViews.add(popupWebView)
 
-        dialog.setContentView(popupWebView)
+        dialog.setContentView(container)
         dialog.setCancelable(true)
         dialog.setCanceledOnTouchOutside(false)
         dialog.setOnKeyListener { _, keyCode, event ->
@@ -210,7 +264,7 @@ open class CustomWebChromeClient(
             if (!closedBySite && visitedGoogleAuth) {
                 val mainHost = try { mainWebView?.url?.let { Uri.parse(it).host?.lowercase() } } catch (_: Exception) { null }
                 val popupHost = try { lastPopupUrl?.let { Uri.parse(it).host?.lowercase() } } catch (_: Exception) { null }
-                if (mainHost != null && popupHost == mainHost) {
+                if (mainHost != null && popupHost != null && (popupHost == mainHost || !isGoogleAuthUrl(lastPopupUrl))) {
                     mainWebView?.reload()
                 }
             }

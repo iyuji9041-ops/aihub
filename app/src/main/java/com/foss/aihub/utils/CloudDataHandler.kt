@@ -196,20 +196,67 @@ auth0.com
     }
 
     private suspend fun getResponse(url: String, etag: String?): Pair<String, String?>? {
-        val newEtag = getEtag(url)
-        if (etag != null && newEtag == etag) {
-            return null
+        val response = client.get(url) {
+            if (!etag.isNullOrBlank()) {
+                headers.append("If-None-Match", etag)
+            }
         }
 
-        val response = client.get(url)
-
         return when (response.status.value) {
+            304 -> null
             200 -> {
                 val body = response.body<String>()
+                val newEtag = response.headers["ETag"]
                 body to newEtag
             }
 
             else -> throw ResponseException(response, "HTTP ${response.status}")
+        }
+    }
+
+    private fun validateRemotePayload(fileName: String, content: String): Boolean {
+        if (content.isBlank() || content.length > 5_000_000) return false
+        return if (fileName.endsWith(".json")) {
+            try {
+                val root = org.json.JSONObject(content)
+                var validServices = 0
+                val keys = root.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val arr = root.optJSONArray(key) ?: continue
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val name = item.optString("name", "")
+                        val website = item.optString("website", "")
+                        if (name.isBlank() || !website.startsWith("https://")) {
+                            Log.w("CloudDataHandler", "Rejected invalid service entry: $name ($website)")
+                            return false
+                        }
+                        validServices++
+                    }
+                }
+                validServices > 0
+            } catch (e: Exception) {
+                Log.w("CloudDataHandler", "Rejected invalid JSON for $fileName: ${e.message}")
+                false
+            }
+        } else {
+            val validLines = content.lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith("#") }
+                .take(10)
+                .count { !it.contains(' ') && it.contains('.') }
+            validLines > 0
+        }
+    }
+
+    private fun writeFileAtomically(context: Context, fileName: String, bytes: ByteArray) {
+        val target = File(context.filesDir, fileName)
+        val temp = File(context.filesDir, "$fileName.tmp")
+        temp.outputStream().use { it.write(bytes) }
+        if (!temp.renameTo(target)) {
+            target.outputStream().use { it.write(bytes) }
+            temp.delete()
         }
     }
 
@@ -287,40 +334,35 @@ auth0.com
 
     suspend fun updateData(context: Context, fileName: String, etag: String?): String? {
         return withContext(Dispatchers.IO) {
-            // 1. Try primary cloud repo
-            if (CLOUD_BASE_URL.isNotBlank() && !CLOUD_BASE_URL.contains("<")) {
-                try {
-                    val fileUrl = CLOUD_BASE_URL + fileName
-                    val response = getResponse(url = fileUrl, etag = etag)
-                    if (response != null) {
-                        val (body, newEtag) = response
-                        context.openFileOutput(fileName, Context.MODE_PRIVATE).use { outputStream ->
-                            outputStream.write(body.toByteArray(Charsets.UTF_8))
-                        }
-                        return@withContext newEtag
-                    }
-                } catch (e: Exception) {
-                    Log.w("CloudDataHandler", "Primary cloud repo fetch failed for $fileName: ${e.message}")
-                }
+            if (CLOUD_BASE_URL.isBlank() || !CLOUD_BASE_URL.startsWith("https://")) {
+                return@withContext null
             }
 
-            // 2. Fallback to upstream mirror
             try {
-                val mirrorUrl = UPSTREAM_MIRROR_BASE_URL + fileName
-                val mirrorResponse = getResponse(url = mirrorUrl, etag = etag)
-                if (mirrorResponse != null) {
-                    val (body, newEtag) = mirrorResponse
-                    context.openFileOutput(fileName, Context.MODE_PRIVATE).use { outputStream ->
-                        outputStream.write(body.toByteArray(Charsets.UTF_8))
-                    }
-                    Log.i("CloudDataHandler", "Successfully fetched $fileName from upstream mirror!")
-                    return@withContext newEtag
-                }
-            } catch (e: Exception) {
-                Log.w("CloudDataHandler", "Upstream mirror fetch also failed for $fileName: ${e.message}")
-            }
+                val fileUrl = CLOUD_BASE_URL + fileName
+                val response = getResponse(url = fileUrl, etag = etag) ?: return@withContext null
+                val (body, newEtag) = response
 
-            return@withContext null
+                if (!validateRemotePayload(fileName, body)) {
+                    Log.w("CloudDataHandler", "Validation failed for remote $fileName, keeping local copy")
+                    return@withContext null
+                }
+
+                val bodyBytes = body.toByteArray(Charsets.UTF_8)
+                if (CONFIG_PUBLIC_KEY_BASE64.isNotBlank()) {
+                    val sigResponse = getResponse(url = "$fileUrl.sig", etag = null)
+                    if (sigResponse == null || !verifySignature(bodyBytes, sigResponse.first)) {
+                        Log.w("CloudDataHandler", "Signature check failed for $fileName, rejecting update")
+                        return@withContext null
+                    }
+                }
+
+                writeFileAtomically(context, fileName, bodyBytes)
+                return@withContext newEtag
+            } catch (e: Exception) {
+                Log.w("CloudDataHandler", "Cloud repo fetch failed for $fileName: ${e.message}")
+                return@withContext null
+            }
         }
     }
 }

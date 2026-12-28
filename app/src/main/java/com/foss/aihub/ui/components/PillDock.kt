@@ -287,9 +287,10 @@ private fun VerticalPillDock(
                 // Vertical Floating Pill Rail (48.dp width matching prototype)
                 Surface(
                     shape = CircleShape,
-                    color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                    border = BorderStroke(1.dp, scheme.outlineVariant),
-                    shadowElevation = 12.dp,
+                    color = scheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                    border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .pointerInput(selected) {
                             var total = 0f
@@ -536,10 +537,10 @@ private fun HorizontalPillDock(
         if (isCollapsed) {
             Surface(
                 shape = CircleShape,
-                color = scheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, scheme.outlineVariant),
-                tonalElevation = 3.dp,
-                shadowElevation = 3.dp,
+                color = scheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .width(64.dp)
                     .height(22.dp)
@@ -583,9 +584,10 @@ private fun HorizontalPillDock(
 
                 Surface(
                     shape = CircleShape,
-                    color = scheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                    border = BorderStroke(1.dp, scheme.outlineVariant),
-                    shadowElevation = 8.dp,
+                    color = scheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                    border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.55f)),
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
                     modifier = Modifier
                         .pointerInput(selected) {
                             var total = 0f

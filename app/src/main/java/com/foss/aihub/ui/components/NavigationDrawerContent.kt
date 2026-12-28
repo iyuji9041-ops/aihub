@@ -156,13 +156,13 @@ fun DrawerContent(
         }
     }
 
-    val availableCategories by derivedStateOf {
+    val availableCategories = remember(orderedEnabledServices) {
         orderedEnabledServices.map { it.category }.distinct().sorted()
     }
-    val availablePrices by derivedStateOf {
+    val availablePrices = remember(orderedEnabledServices) {
         orderedEnabledServices.map { it.pricing }.distinct().sorted()
     }
-    val availablePrivacy by derivedStateOf {
+    val availablePrivacy = remember(orderedEnabledServices) {
         orderedEnabledServices.map { it.privacy }.distinct().sorted()
     }
 
@@ -170,10 +170,20 @@ fun DrawerContent(
         listOf("Favorites") + availableCategories
     }
 
-    val filteredServices by derivedStateOf {
+    val filteredServices = remember(
+        orderedEnabledServices,
+        searchQuery,
+        selectedCategories,
+        selectedPrices,
+        selectedPrivacy,
+        selectedLoginRequired,
+        favoriteServices
+    ) {
+        val q = searchQuery.trim()
         orderedEnabledServices.filter { service ->
             val matchesSearch =
-                searchQuery.isBlank() || service.name.contains(searchQuery, ignoreCase = true)
+                q.isEmpty() || service.name.contains(q, ignoreCase = true) ||
+                    service.category.contains(q, ignoreCase = true)
 
             val matchesCategory = if (selectedCategories.isEmpty()) {
                 true
@@ -205,10 +215,10 @@ fun DrawerContent(
     }
 
     val showFavoritesOnly = "Favorites" in selectedCategories
-    val favoriteFiltered by derivedStateOf {
+    val favoriteFiltered = remember(filteredServices, favoriteServices, showFavoritesOnly) {
         if (showFavoritesOnly) filteredServices else filteredServices.filter { it.name in favoriteServices }
     }
-    val nonFavoriteFiltered by derivedStateOf {
+    val nonFavoriteFiltered = remember(filteredServices, favoriteServices, showFavoritesOnly) {
         if (showFavoritesOnly) emptyList() else filteredServices.filter { it.name !in favoriteServices }
     }
 
@@ -382,7 +392,7 @@ fun DrawerContent(
                         NoResultsView(onReset = { clearFilters() })
                     }
                 } else if (showFavoritesOnly) {
-                    itemsIndexed(favoriteFiltered.distinctBy { it.name }, key = { index, service -> "fav_only_${service.name}_$index" }) { _, service ->
+                    items(favoriteFiltered, key = { service -> "fav_only_${service.name}" }) { service ->
                         ServiceCard(
                             service = service,
                             isSelected = selectedService.name == service.name,
@@ -421,7 +431,7 @@ fun DrawerContent(
                                 )
                             }
                         }
-                        itemsIndexed(favoriteFiltered.distinctBy { it.name }, key = { index, service -> "fav_${service.name}_$index" }) { _, service ->
+                        items(favoriteFiltered, key = { service -> "fav_${service.name}" }) { service ->
                             ServiceCard(
                                 service = service,
                                 isSelected = selectedService.name == service.name,
@@ -453,7 +463,7 @@ fun DrawerContent(
                                 )
                             }
                         }
-                        itemsIndexed(nonFavoriteFiltered.distinctBy { it.name }, key = { index, service -> "all_${service.name}_$index" }) { _, service ->
+                        items(nonFavoriteFiltered, key = { service -> "all_${service.name}" }) { service ->
                             ServiceCard(
                                 service = service,
                                 isSelected = selectedService.name == service.name,

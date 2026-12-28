@@ -6,8 +6,11 @@ import androidx.core.net.toUri
 import com.foss.aihub.utils.SettingsManager
 
 object WebViewSecurity {
-    private lateinit var settings: SettingsManager
-    private lateinit var domains: HashSet<String>
+    @Volatile
+    private var settings: SettingsManager? = null
+
+    @Volatile
+    private var domains: HashSet<String> = HashSet()
 
     private val ALLOWED_PREFIXES = arrayOf(
         "blob:",
@@ -18,11 +21,14 @@ object WebViewSecurity {
         "content:"
     )
 
-    private val AUTH_AND_CHALLENGE_HOSTS = listOf(
+    private val AUTH_AND_CHALLENGE_HOSTS = hashSetOf(
         "challenges.cloudflare.com",
         "cloudflare.com",
         "accounts.google.com",
+        "accounts.google.co.in",
+        "oauth2.googleapis.com",
         "google.com",
+        "google.co.in",
         "gstatic.com",
         "googleapis.com",
         "auth0.com",
@@ -90,22 +96,33 @@ object WebViewSecurity {
     )
 
     fun init(context: Context, domains: HashSet<String>) {
-        if (!::settings.isInitialized) {
+        if (settings == null) {
             settings = SettingsManager(context.applicationContext)
-            this.domains = domains
+        }
+        this.domains = domains
+    }
+
+    private fun isInAllowedHostSet(lowerHost: String): Boolean {
+        var current = lowerHost
+        while (true) {
+            if (AUTH_AND_CHALLENGE_HOSTS.contains(current)) return true
+            val dot = current.indexOf('.')
+            if (dot < 0 || dot >= current.length - 1) return false
+            current = current.substring(dot + 1)
         }
     }
 
     fun allowConnectivityForService(url: String): Boolean {
-        if (!settings.settingsFlow.value.blockAdsAndTrackers) return true
+        val currentSettings = settings ?: return true
+        if (!currentSettings.settingsFlow.value.blockAdsAndTrackers) return true
         if (url.isBlank()) return false
 
         if (ALLOWED_PREFIXES.any(url::startsWith)) {
             return true
         }
 
-        val uri = url.toUri()
-        val scheme = uri.scheme ?: ""
+        val uri = try { url.toUri() } catch (_: Exception) { return false }
+        val scheme = uri.scheme?.lowercase() ?: ""
         val host = uri.host ?: ""
 
         if (host.isEmpty()) return false
@@ -113,13 +130,11 @@ object WebViewSecurity {
         if (scheme != "https") return false
 
         val lowerHost = host.lowercase()
-        if (AUTH_AND_CHALLENGE_HOSTS.any { allowedHost ->
-                lowerHost == allowedHost || lowerHost.endsWith(".$allowedHost")
-            }) {
+        if (isInAllowedHostSet(lowerHost)) {
             return true
         }
 
-        if (domains.contains(host)) {
+        if (domains.contains(lowerHost)) {
             return false
         }
 
