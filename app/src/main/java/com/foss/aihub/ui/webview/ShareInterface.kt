@@ -31,19 +31,27 @@ class ShareInterface(
         mainHandler.post {
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_TITLE, title)
+                putExtra(Intent.EXTRA_TITLE, title.take(200))
                 putExtra(Intent.EXTRA_TEXT, buildShareText(title, text, url))
             }
 
-            context.startActivity(Intent.createChooser(shareIntent, "Share via"))
+            try {
+                context.startActivity(Intent.createChooser(shareIntent, "Share via"))
+            } catch (e: Exception) {
+                Log.w("ShareInterface", "Failed to launch share sheet: ${e.message}")
+            }
         }
     }
 
     private fun buildShareText(title: String, text: String, url: String): String {
         val parts = mutableListOf<String>()
-        if (title.isNotEmpty()) parts.add(title)
-        if (text.isNotEmpty()) parts.add(text)
-        if (url.isNotEmpty()) parts.add(url)
+        if (title.isNotEmpty()) parts.add(title.take(200))
+        if (text.isNotEmpty()) parts.add(text.take(MAX_SHARE_TEXT_LENGTH))
+        if (url.startsWith("https://") || url.startsWith("http://")) parts.add(url.take(2048))
         return parts.joinToString("\n\n")
+    }
+
+    companion object {
+        private const val MAX_SHARE_TEXT_LENGTH = 16_000
     }
 }

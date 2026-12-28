@@ -120,7 +120,11 @@ fun BentoHomeScreen(
         enabledList
             .filter { s ->
                 (category == null || s.category == category) &&
-                    (q.isEmpty() || s.name.lowercase().contains(q) || s.url.lowercase().contains(q))
+                    (q.isEmpty() ||
+                        s.name.lowercase().contains(q) ||
+                        s.url.lowercase().contains(q) ||
+                        s.category.lowercase().contains(q) ||
+                        s.bestFor.any { it.lowercase().contains(q) })
             }
             .sortedWith(
                 compareByDescending<AiService> { it.name in favoriteServices }
@@ -130,10 +134,14 @@ fun BentoHomeScreen(
     val favorites = remember(enabledList, favoriteServices) {
         enabledList.filter { it.name in favoriteServices }.sortedBy { it.name.lowercase() }
     }
-    val openNow = enabledList.filter { it.name in loadedServiceNames }
-    val targetCandidates = (listOf(targetService) + openNow + favorites)
-        .distinctBy { it.name }
-        .take(12)
+    val openNow = remember(enabledList, loadedServiceNames) {
+        enabledList.filter { it.name in loadedServiceNames }
+    }
+    val targetCandidates = remember(targetService, openNow, favorites) {
+        (listOf(targetService) + openNow + favorites)
+            .distinctBy { it.name }
+            .take(12)
+    }
 
     val normalizedMode = when {
         layoutMode.equals("chips", ignoreCase = true) -> "chips"
@@ -165,7 +173,72 @@ fun BentoHomeScreen(
             )
         }
 
-        // 2. Active Filter Banner when search or category filter is active
+        // 2. Always-visible Compact Search Pill Bar on Homepage
+        item(key = "hdr_search", span = { GridItemSpan(maxLineSpan) }) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = onSearchQueryChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = {
+                        Text(
+                            text = "Search ${enabledList.size} AI tools...",
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.Search,
+                            contentDescription = "Search",
+                            modifier = Modifier.size(19.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        AnimatedVisibility(visible = searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { onSearchQueryChange("") }) {
+                                Icon(
+                                    Icons.Rounded.Clear,
+                                    contentDescription = "Clear search",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    shape = CircleShape,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+                AnimatedVisibility(visible = searchVisible || searchQuery.isNotBlank() || category != null) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item(key = "chip_all") {
+                            FilterChip(
+                                selected = category == null,
+                                onClick = { category = null },
+                                label = { Text("All") }
+                            )
+                        }
+                        items(categories, key = { "chip_$it" }) { c ->
+                            FilterChip(
+                                selected = category == c,
+                                onClick = { category = if (category == c) null else c },
+                                label = { Text(c.replaceFirstChar { ch -> ch.uppercase() }) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Active Filter Banner when search or category filter is active
         if (searchQuery.isNotBlank() || category != null) {
             item(key = "hdr_filter_banner", span = { GridItemSpan(maxLineSpan) }) {
                 val scheme = MaterialTheme.colorScheme
@@ -183,7 +256,7 @@ fun BentoHomeScreen(
                     ) {
                         Text(
                             text = if (searchQuery.isNotBlank()) {
-                                "Search: \"$searchQuery\" (${visible.size})"
+                                "Found ${visible.size} result(s) for \"$searchQuery\""
                             } else {
                                 "Category: $category (${visible.size})"
                             },
@@ -212,7 +285,7 @@ fun BentoHomeScreen(
             }
         }
 
-        // 3. Collapsible Prompt Composer
+        // 4. Collapsible Prompt Composer
         if (composerVisible) {
             item(key = "hdr_composer", span = { GridItemSpan(maxLineSpan) }) {
                 PromptComposer(
@@ -224,54 +297,6 @@ fun BentoHomeScreen(
                     onVault = onOpenVault,
                     onSend = { onPromptSubmit(draft.trim(), targetService) }
                 )
-            }
-        }
-
-        // 4. Collapsible Search + Category Filter Chips (when Horizontal dock Search used)
-        if (searchVisible) {
-            item(key = "hdr_search", span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("Search ${enabledList.size} services...") },
-                        leadingIcon = {
-                            Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(20.dp))
-                        },
-                        trailingIcon = {
-                            AnimatedVisibility(visible = searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { onSearchQueryChange("") }) {
-                                    Icon(Icons.Rounded.Clear, contentDescription = "Clear", modifier = Modifier.size(18.dp))
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = CircleShape,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                        )
-                    )
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        item(key = "chip_all") {
-                            FilterChip(
-                                selected = category == null,
-                                onClick = { category = null },
-                                label = { Text("All") }
-                            )
-                        }
-                        items(categories, key = { "chip_$it" }) { c ->
-                            FilterChip(
-                                selected = category == c,
-                                onClick = { category = if (category == c) null else c },
-                                label = { Text(c.replaceFirstChar { ch -> ch.uppercase() }) }
-                            )
-                        }
-                    }
-                }
             }
         }
 

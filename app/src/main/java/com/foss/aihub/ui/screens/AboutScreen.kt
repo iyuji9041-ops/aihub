@@ -78,7 +78,7 @@ fun AboutScreen(context: Context, onBack: () -> Unit) {
     val repoUrl = "https://github.com/$GITHUB_USER_NAME/$GITHUB_REPO_NAME"
     val releaseUrl = "$repoUrl/releases/latest"
     val privacyUrl = "$repoUrl/blob/main/.github/PRIVACY_POLICY.md"
-    val matrixRoom = "https://matrix.to/#/#aihub-silentcoder:matrix.org"
+    val issuesUrl = "$repoUrl/issues"
 
     val appName = stringResource(R.string.app_name)
     val version = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
@@ -220,12 +220,12 @@ fun AboutScreen(context: Context, onBack: () -> Unit) {
                     )
                     GradientActionCard(
                         icon = Icons.Rounded.ChatBubbleOutline,
-                        title = stringResource(R.string.matrix),
+                        title = "Issues",
                         gradient = listOf(
                             MaterialTheme.colorScheme.tertiary,
                             MaterialTheme.colorScheme.tertiary.copy(alpha = 0.7f)
                         ),
-                        onClick = { uriHandler.openUri(matrixRoom) },
+                        onClick = { uriHandler.openUri(issuesUrl) },
                         modifier = Modifier.weight(1f)
                     )
                 }

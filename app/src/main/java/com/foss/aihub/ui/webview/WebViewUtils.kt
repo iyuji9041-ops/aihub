@@ -29,9 +29,6 @@ import com.foss.aihub.models.AiService
 import com.foss.aihub.models.AppSettings
 import com.foss.aihub.models.LinkType
 import com.foss.aihub.ui.webview.DownloadHandler.handleDownload
-import com.foss.aihub.utils.USER_AGENT_DESKTOP
-import com.foss.aihub.utils.USER_AGENT_FIREFOX_ANDROID
-import com.foss.aihub.utils.USER_AGENT_MOBILE
 import com.foss.aihub.utils.cleanTrackingParams
 import com.foss.aihub.utils.extractChromiumVersion
 import com.foss.aihub.utils.extractLinkTitle
@@ -41,6 +38,10 @@ import kotlin.math.roundToInt
 
 object WebViewProxyHelper {
     private val executor = Executors.newSingleThreadExecutor()
+
+    @Volatile
+    var isProxyActive: Boolean = false
+        private set
 
     fun setProxy(
         host: String, port: Int, proxyType: String,
@@ -67,6 +68,7 @@ object WebViewProxyHelper {
 
             val proxyConfig = builder.build()
             ProxyController.getInstance().setProxyOverride(proxyConfig, executor) {
+                isProxyActive = true
                 onSuccess()
             }
         } catch (e: Exception) {
@@ -75,8 +77,18 @@ object WebViewProxyHelper {
     }
 
     fun clearProxy(onCleared: () -> Unit = {}) {
+        if (!isProxyActive) {
+            onCleared()
+            return
+        }
         if (WebViewFeature.isFeatureSupported(PROXY_OVERRIDE)) {
-            ProxyController.getInstance().clearProxyOverride(executor, onCleared)
+            ProxyController.getInstance().clearProxyOverride(executor) {
+                isProxyActive = false
+                onCleared()
+            }
+        } else {
+            isProxyActive = false
+            onCleared()
         }
     }
 
@@ -128,7 +140,6 @@ fun createWebViewForService(
     return WebView(context).apply {
         addJavascriptInterface(blobInterface, "AndroidBlobHandler")
         addJavascriptInterface(shareInterface, "AndroidWebShare")
-        addJavascriptInterface(blobInterface, "BlobDownloader")
 
         setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
             handleDownload(this@apply, url, userAgent, contentDisposition, mimeType)
@@ -210,7 +221,6 @@ fun createWebViewForService(
         isFocusableInTouchMode = true
         post { requestFocus(View.FOCUS_DOWN) }
 
-        registerGoogleAuthDocumentStartScript(this)
         updateWebViewSettings(this, settings, reload = false, serviceUrl = service.url)
         Log.d("AI_HUB", "Loading URL for ${service.name}: ${service.url}")
 
@@ -235,13 +245,15 @@ fun createWebViewForService(
                     }
                 },
             )
-        } else {
+        } else if (WebViewProxyHelper.isProxyActive) {
             WebViewProxyHelper.clearProxy {
                 Log.d("AI_HUB", "Proxy cleared")
                 post {
                     loadUrl(service.url)
                 }
             }
+        } else {
+            loadUrl(service.url)
         }
     }
 }
@@ -257,46 +269,6 @@ private val GOOGLE_AUTH_HOSTS = setOf(
     "signin.google.com"
 )
 
-private val GOOGLE_AUTH_ORIGIN_RULES = setOf(
-    "https://accounts.google.com",
-    "https://accounts.youtube.com",
-    "https://consent.google.com",
-    "https://consent.youtube.com",
-    "https://gds.google.com",
-    "https://id.google.com",
-    "https://myaccount.google.com",
-    "https://ogs.google.com",
-    "https://signin.google.com"
-)
-
-private val GOOGLE_AUTH_DOCUMENT_START_JS = """
-    (function() {
-        try {
-            if (!navigator.userAgent || navigator.userAgent.indexOf('Firefox') === -1) return;
-            if ('userAgentData' in navigator) {
-                Object.defineProperty(Navigator.prototype, 'userAgentData', {
-                    get: function() { return undefined; },
-                    configurable: true
-                });
-            }
-            Object.defineProperty(Navigator.prototype, 'vendor', {
-                get: function() { return ''; },
-                configurable: true
-            });
-            Object.defineProperty(Navigator.prototype, 'webdriver', {
-                get: function() { return false; },
-                configurable: true
-            });
-            if (window.chrome) {
-                Object.defineProperty(window, 'chrome', {
-                    get: function() { return undefined; },
-                    configurable: true
-                });
-            }
-        } catch (e) {}
-    })();
-""".trimIndent()
-
 /**
  * Returns true when [url] belongs to Google's sign-in, consent, or session-sync endpoints.
  */
@@ -308,24 +280,8 @@ fun isGoogleAuthUrl(url: String?): Boolean {
         return true
     }
     val path = uri.path?.lowercase() ?: ""
-    return (host == "google.com" || host == "www.google.com") && path.startsWith("/accounts")
-}
-
-/**
- * Registers a document-start script on Google auth origins so JS navigator properties stay
- * consistent when the WebView switches to the Firefox User-Agent for Google login.
- */
-fun registerGoogleAuthDocumentStartScript(webView: WebView) {
-    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
-    try {
-        WebViewCompat.addDocumentStartJavaScript(
-            webView,
-            GOOGLE_AUTH_DOCUMENT_START_JS,
-            GOOGLE_AUTH_ORIGIN_RULES
-        )
-    } catch (e: Exception) {
-        Log.w("AI_HUB", "Failed to register Google auth document-start script: ${e.message}")
-    }
+    return (host == "google.com" || host == "www.google.com" || host == "google.co.in" || host == "www.google.co.in") &&
+        path.startsWith("/accounts")
 }
 
 private fun buildChromeUserAgentMetadata(context: Context, isDesktop: Boolean): UserAgentMetadata {
@@ -367,29 +323,15 @@ private fun buildChromeUserAgentMetadata(context: Context, isDesktop: Boolean): 
 }
 
 /**
- * Applies a consistent User-Agent and Sec-CH-UA metadata pair for [url].
- * Google auth URLs use a Firefox Android UA with cleared Chromium brand hints to avoid
- * Sec-CH-UA vs User-Agent contradictions.
+ * Applies a consistent, clean Chromium User-Agent and matching Sec-CH-UA metadata pair.
+ * Avoiding mid-navigation UA switches prevents broken OAuth POST redirects and
+ * User-Agent vs client-hint contradictions on Google Sign-In.
  */
-fun applyUserAgentForUrl(webView: WebView, url: String?, isDesktop: Boolean) {
+fun applyUserAgentForUrl(webView: WebView, @Suppress("UNUSED_PARAMETER") url: String?, isDesktop: Boolean) {
     val settings = webView.settings
-    if (isGoogleAuthUrl(url)) {
-        if (settings.userAgentString != USER_AGENT_FIREFOX_ANDROID) {
-            settings.userAgentString = USER_AGENT_FIREFOX_ANDROID
-        }
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
-            try {
-                val clearedMetadata = UserAgentMetadata.Builder()
-                    .setBrandVersionList(emptyList())
-                    .build()
-                WebSettingsCompat.setUserAgentMetadata(settings, clearedMetadata)
-            } catch (_: Exception) {}
-        }
-    } else {
-        val cleanUa = getCleanUserAgent(webView.context, isDesktop)
-        if (settings.userAgentString != cleanUa) {
-            settings.userAgentString = cleanUa
-        }
+    val cleanUa = getCleanUserAgent(webView.context, isDesktop)
+    if (settings.userAgentString != cleanUa) {
+        settings.userAgentString = cleanUa
         if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
             try {
                 WebSettingsCompat.setUserAgentMetadata(
@@ -399,29 +341,6 @@ fun applyUserAgentForUrl(webView: WebView, url: String?, isDesktop: Boolean) {
             } catch (_: Exception) {}
         }
     }
-}
-
-/**
- * Ensures [webView] loads a Google auth [url] with the Google-auth User-Agent even when
- * Android WebView skipped `shouldOverrideUrlLoading` (for example on initial `onCreateWindow` loads).
- * Returns true if a retry navigation was triggered.
- */
-fun retryWithGoogleAuthUserAgentIfNeeded(
-    webView: WebView,
-    url: String,
-    isDesktop: Boolean,
-    retriedUrls: MutableSet<String>
-): Boolean {
-    if (isGoogleAuthUrl(url) &&
-        webView.settings.userAgentString != USER_AGENT_FIREFOX_ANDROID &&
-        retriedUrls.add(url)
-    ) {
-        applyUserAgentForUrl(webView, url, isDesktop)
-        webView.stopLoading()
-        webView.loadUrl(url)
-        return true
-    }
-    return false
 }
 
 @SuppressLint("SetJavaScriptEnabled")

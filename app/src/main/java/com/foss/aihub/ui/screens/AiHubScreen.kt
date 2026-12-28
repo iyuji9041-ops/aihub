@@ -912,15 +912,27 @@ fun AiHubApp(
     ModalNavigationDrawer(
         drawerState = drawerState, gesturesEnabled = drawerState.isOpen,
         drawerContent = {
+            val drawerWebViewStates by remember {
+                derivedStateOf {
+                    serviceStates.mapValues { it.value.webViewState }
+                }
+            }
             DrawerContent(
                 aiServices = aiServices,
                 onServicesUpdated = onServicesUpdated,
                 selectedService = selectedService,
                 onServiceSelected = { service ->
+                    dockSearchOpen = false
+                    resumeService(service.name)
                     selectedService = service
+                    showHomeDashboard = false
                     scope.launch { drawerState.close() }
                 },
                 onServiceReload = { service ->
+                    dockSearchOpen = false
+                    resumeService(service.name)
+                    selectedService = service
+                    showHomeDashboard = false
                     scope.launch { drawerState.close() }
                     webViews[service.name]?.reload()
 
@@ -933,7 +945,7 @@ fun AiHubApp(
                         )
                     }
                 },
-                webViewStates = serviceStates.mapValues { it.value.webViewState },
+                webViewStates = drawerWebViewStates,
                 enabledServices = settings.enabledServices,
                 serviceOrder = settings.serviceOrder,
                 favoriteServices = settings.favoriteServices,
